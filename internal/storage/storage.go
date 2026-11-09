@@ -26,9 +26,9 @@ func (kb *KnowledgeBase) Add(topic, title, text, tags string) note.Note {
 		Text:  strings.TrimSpace(text),
 		Tags:  note.ParseTags(tags),
 	}
-	kb.notes = append(kb.notes, new_note)
+	kb.notes = append(kb.notes, newNote)
 	kb.nextID++
-	return new_note
+	return newNote
 }
 
 func (kb *KnowledgeBase) List() []note.Note {
