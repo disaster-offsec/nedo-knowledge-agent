@@ -62,8 +62,9 @@ note-agent/
 
 После запуска введите `help`, чтобы увидеть список команд.
 
-Пример сессии:
+Пример сессии 1:
 ```text
+Введите help для списка команд.
 > add
 Тема (например recon, web, crypto) > recon
 Заголовок > nmap -sV
@@ -73,10 +74,8 @@ note-agent/
 
 > list
 #1 [recon] nmap -sV (теги: nmap, recon, enumeration)
-
 > find recon
 #1 [recon] nmap -sV (теги: nmap, recon, enumeration)
-
 > show 1
 #1 [recon] nmap -sV
 Текст: определяет версии сервисов
@@ -84,6 +83,42 @@ note-agent/
 
 > exit
 Завершение работы.
+```
+
+Пример сессии 2:
+```text
+Введите help для списка команд.
+> sdf
+Неизвестная команда "sdf". Введите help для списка команд.
+> print
+Неизвестная команда "print". Введите help для списка команд.
+> find 1
+По запросу "1" ничего не найдено.
+> find 00
+По запросу "00" ничего не найдено.
+> add note1
+Тема (например recon, web, crypto) > web
+Заголовок > web is beautiful part of cybersec
+Текст заметки > web
+Теги через запятую (можно пропустить) > w,e,b
+Заметка #1 сохранена.
+> find 1
+По запросу "1" ничего не найдено.
+> find web
+#1 [web] web is beautiful part of cybersec (теги: w, e, b)
+> get web
+Неизвестная команда "get". Введите help для списка команд.
+> help
+Доступные команды:
+  add           — добавить заметку (тема, заголовок, текст, теги)
+  list          — показать все заметки
+  find <запрос> — найти заметки по теме, тегу или слову
+  show <id>     — показать заметку целиком
+  help          — справка
+  exit          — выход (или Ctrl+D)
+> list 1
+#1 [web] web is beautiful part of cybersec (теги: w, e, b)
+>
 ```
 
 ## TODO (планы по развитию)
