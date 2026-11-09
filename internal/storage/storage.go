@@ -19,7 +19,7 @@ func New() *KnowledgeBase {
 }
 
 func (kb *KnowledgeBase) Add(topic, title, text, tags string) note.Note {
-	new_note := note.Note{
+	newNote := note.Note{
 		ID:    kb.nextID,
 		Topic: strings.ToLower(strings.TrimSpace(topic)),
 		Title: strings.TrimSpace(title),
