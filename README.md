@@ -47,7 +47,7 @@ note-agent/
 
 1. Сборка:
    ```bash
-   go build ./...
+   go build -o nedo-agent
    ```
 2. Запуск:
    ```bash
