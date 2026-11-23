@@ -59,6 +59,16 @@ func (kb *KnowledgeBase) Get(id int) (note.Note, error) {
 	return note.Note{}, ErrNotFound
 }
 
+func (kb *KnowledgeBase) Delete(id int) error {
+	for i, n := range kb.notes {
+		if n.ID == id {
+			kb.notes = append(kb.notes[:i], kb.notes[i+1:]...)
+			return nil
+		}
+	}
+	return ErrNotFound
+}
+
 func (kb *KnowledgeBase) NextID() int {
 	return kb.nextID
 }
