@@ -1,9 +1,8 @@
 package persister
 
 import (
+	"bytes"
 	"encoding/json"
-	"errors"
-	"io"
 	"os"
 
 	"note-agent/internal/note"
@@ -28,19 +27,23 @@ func NewInFilePersister(fileName string) *InFilePersister {
 }
 
 func (l *InFilePersister) Load() (Snapshot, error) {
-	f, err := os.Open(l.fileName)
+	// Читаем файл целиком: Decoder.Decode читает только первый JSON-объект
+	// и молча игнорирует всё, что идёт после него.
+	data, err := os.ReadFile(l.fileName)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	defer f.Close()
+
+	if len(bytes.TrimSpace(data)) == 0 {
+		// Файл есть, но пуст (например, создан вручную) ->
+		// -> считаем первым запуском.
+		return Snapshot{}, nil
+	}
 
 	var s Snapshot
-	if err := json.NewDecoder(f).Decode(&s); err != nil {
-		if errors.Is(err, io.EOF) {
-			// Файл есть, но пуст (например, создан вручную) ->
-			// -> считаем первым запуском.
-			return Snapshot{}, nil
-		}
+	// Unmarshal валидирует весь буфер: мусор после снимка даст ошибку,
+	// а не тихую загрузку первого объекта.
+	if err := json.Unmarshal(data, &s); err != nil {
 		return Snapshot{}, err
 	}
 	return s, nil

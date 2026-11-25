@@ -60,9 +60,13 @@ func Run() error {
 
 		switch command {
 		case "add":
-			addNote(kbase, scanner)
-			if err := saveState(kbase, p); err != nil {
-				fmt.Println("Ошибка сохранения:", err)
+			if id, added := addNote(kbase, scanner); added {
+				if err := saveState(kbase, p); err != nil {
+					fmt.Println("Ошибка сохранения:", err)
+				} else {
+					// Подтверждение -- только после успешной записи в файл.
+					fmt.Printf("Заметка #%d сохранена.\n", id)
+				}
 			}
 		case "list":
 			listNotes(kbase)
@@ -71,9 +75,13 @@ func Run() error {
 		case "show":
 			showNote(kbase, args)
 		case "delete":
-			deleteNote(kbase, args)
-			if err := saveState(kbase, p); err != nil {
-				fmt.Println("Ошибка сохранения:", err)
+			if id, deleted := deleteNote(kbase, args); deleted {
+				if err := saveState(kbase, p); err != nil {
+					fmt.Println("Ошибка сохранения:", err)
+				} else {
+					// Подтверждение -- только после успешной записи в файл.
+					fmt.Printf("Заметка #%d удалена.\n", id)
+				}
 			}
 		case "help":
 			printHelp()
@@ -90,7 +98,10 @@ func Run() error {
 	}
 
 	// scanner.Scan() вернул false: ввод закрыт (Ctrl+D) либо ошибка чтения.
-	// Каждая мутация уже сохранена, поэтому отдельно сохранять нечего.
+	// README обещает сохранение и при Ctrl+D: сохраняем так же, как при exit.
+	if err := saveState(kbase, p); err != nil {
+		return fmt.Errorf("не удалось сохранить состояние при выходе: %w", err)
+	}
 	return scanner.Err()
 }
 
@@ -101,22 +112,24 @@ func saveState(kbase *storage.KnowledgeBase, p persister.Persister) error {
 	})
 }
 
-func addNote(kbase *storage.KnowledgeBase, scanner *bufio.Scanner) {
+// addNote добавляет заметку и возвращает её ID; второе значение --
+// была ли заметка действительно добавлена.
+func addNote(kbase *storage.KnowledgeBase, scanner *bufio.Scanner) (int, bool) {
 	topic := readLine(scanner, "Тема (например recon, web, crypto)")
 	if topic == "" {
 		fmt.Println("Отменено: тема не может быть пустой.")
-		return
+		return 0, false
 	}
 	title := readLine(scanner, "Заголовок")
 	if title == "" {
 		fmt.Println("Отменено: заголовок не может быть пустым.")
-		return
+		return 0, false
 	}
 	text := readLine(scanner, "Текст заметки")
 	tags := readLine(scanner, "Теги через запятую (можно пропустить)")
 
 	note := kbase.Add(topic, title, text, tags)
-	fmt.Printf("Заметка #%d сохранена.\n", note.ID)
+	return note.ID, true
 }
 
 func listNotes(kbase *storage.KnowledgeBase) {
@@ -165,17 +178,19 @@ func showNote(kbase *storage.KnowledgeBase, args string) {
 	fmt.Println("Теги:", printTags(note.Tags))
 }
 
-func deleteNote(kbase *storage.KnowledgeBase, args string) {
+// deleteNote удаляет заметку и возвращает её ID; второе значение --
+// была ли заметка действительно удалена.
+func deleteNote(kbase *storage.KnowledgeBase, args string) (int, bool) {
 	id, err := strconv.Atoi(args)
 	if err != nil {
 		fmt.Println("Укажите числовой ID заметки. Пример: delete 1")
-		return
+		return 0, false
 	}
 	if err := kbase.Delete(id); err != nil {
 		fmt.Println("Ошибка:", err)
-		return
+		return 0, false
 	}
-	fmt.Printf("Заметка #%d удалена.\n", id)
+	return id, true
 }
 
 func readLine(scanner *bufio.Scanner, prompt string) string {

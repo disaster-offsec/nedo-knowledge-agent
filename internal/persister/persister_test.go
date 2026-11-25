@@ -72,3 +72,31 @@ func TestEmptyFileMeansFirstRun(t *testing.T) {
 		t.Fatalf("хотели пустой снимок, получили: %+v", s)
 	}
 }
+
+// Регресс-тест на сценарий препода: мусор после корректного JSON-снимка
+// должен давать ошибку загрузки, а не тихую загрузку первого объекта.
+func TestLoadRejectsTrailingData(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "notes.json")
+	p := NewInFilePersister(path)
+
+	if err := p.Save(Snapshot{
+		Notes:  []note.Note{{ID: 1, Topic: "recon", Title: "nmap", Text: "сканирование", Tags: []string{"net"}}},
+		NextID: 2,
+	}); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("garbage after snapshot"); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+
+	if _, err := p.Load(); err == nil {
+		t.Fatal("хотели ошибку при данных после JSON-снимка, получили nil")
+	}
+}
