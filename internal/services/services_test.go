@@ -240,3 +240,42 @@ func TestWriteupService_Search_InvalidJSON(t *testing.T) {
 		t.Fatalf("ожидалась ошибка декодирования, получено: %v", err)
 	}
 }
+
+func TestCVEService_Search_NotFound(t *testing.T) {
+	mock := &mockHTTPDoer{
+		doFunc: func(req *http.Request) (*http.Response, error) {
+			// API вернул 200 OK, но с пустым объектом
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{}`)),
+			}, nil
+		},
+	}
+	svc := NewCVEService(mock)
+	_, err := svc.Search("CVE-9999-0000")
+	if err == nil {
+		t.Fatal("ожидалась ошибка 'не найден', получено nil")
+	}
+	if !strings.Contains(err.Error(), "не найден") {
+		t.Errorf("ожидалась ошибка о том, что CVE не найден, получено: %v", err)
+	}
+}
+
+func TestCWEService_Search_NotFound(t *testing.T) {
+	mock := &mockHTTPDoer{
+		doFunc: func(req *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{}`)),
+			}, nil
+		},
+	}
+	svc := NewCWEService(mock)
+	_, err := svc.Search("99999")
+	if err == nil {
+		t.Fatal("ожидалась ошибка 'не найден', получено nil")
+	}
+	if !strings.Contains(err.Error(), "не найден") {
+		t.Errorf("ожидалась ошибка о том, что CWE не найден, получено: %v", err)
+	}
+}

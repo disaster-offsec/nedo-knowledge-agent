@@ -42,5 +42,9 @@ func (s *CWEService) Search(query string) (CWEInfo, error) {
 		return CWEInfo{}, fmt.Errorf("декодирование JSON: %w", err)
 	}
 
+	if info.ID == "" {
+		return CWEInfo{}, fmt.Errorf("CWE %q не найден в базе данных", query)
+	}
+
 	return info, nil
 }
