@@ -3,6 +3,7 @@ package persister
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 
 	"note-agent/internal/note"
@@ -45,6 +46,10 @@ func (l *InFilePersister) Load() (Snapshot, error) {
 	// а не тихую загрузку первого объекта.
 	if err := json.Unmarshal(data, &s); err != nil {
 		return Snapshot{}, err
+	}
+
+	if s.NextID < 1 {
+		return Snapshot{}, fmt.Errorf("некорректный next_id в снимке: %d", s.NextID)
 	}
 	return s, nil
 }
