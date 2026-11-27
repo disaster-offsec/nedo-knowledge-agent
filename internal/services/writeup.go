@@ -56,10 +56,10 @@ func (s *WriteupService) Search(query string) ([]Writeup, error) {
 
 	for _, item := range respData.Tree {
 		// Фильтруем только README.md файлы (сами райтапы), а не картинки/скрипты
-		if item.Type == "blob" && 
-		   strings.HasSuffix(item.Path, "README.md") &&
-		   strings.Contains(strings.ToLower(item.Path), queryLower) {
-			
+		if item.Type == "blob" &&
+			strings.HasSuffix(item.Path, "README.md") &&
+			strings.Contains(strings.ToLower(item.Path), queryLower) {
+
 			// Формируем заголовок из пути: "picoctf-trainings/web/easy/cookies/README.md" → "picoctf-trainings: cookies"
 			parts := strings.Split(item.Path, "/")
 			var title string
@@ -69,7 +69,7 @@ func (s *WriteupService) Search(query string) ([]Writeup, error) {
 			} else {
 				title = parts[0]
 			}
-			
+
 			results = append(results, Writeup{
 				Path:  item.Path,
 				URL:   s.htmlBaseURL + item.Path,

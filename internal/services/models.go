@@ -11,7 +11,7 @@ type HTTPDoer interface {
 type Writeup struct {
 	Path  string
 	URL   string
-	Title string 
+	Title string
 }
 
 type CVEInfo struct {
