@@ -1,1 +1,5 @@
 *.exe
+*.out
+nedo-agent
+notes.json
+coverage*

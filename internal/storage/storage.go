@@ -2,6 +2,7 @@ package storage
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 
 	"note-agent/internal/note"
@@ -56,6 +57,37 @@ func (kb *KnowledgeBase) Get(id int) (note.Note, error) {
 		}
 	}
 	return note.Note{}, ErrNotFound
+}
+
+func (kb *KnowledgeBase) Delete(id int) error {
+	for i, n := range kb.notes {
+		if n.ID == id {
+			kb.notes = append(kb.notes[:i], kb.notes[i+1:]...)
+			return nil
+		}
+	}
+	return ErrNotFound
+}
+
+func (kb *KnowledgeBase) NextID() int {
+	return kb.nextID
+}
+
+// Restore заменяет состояние базы снимком из хранилища.
+// Проверяет согласованность снимка: nextID >= 1 и больше любого ID заметки,
+// иначе после перезапуска Add выдаст уже занятый ID.
+func (kb *KnowledgeBase) Restore(notes []note.Note, nextID int) error {
+	if nextID < 1 {
+		return fmt.Errorf("некорректный nextID: %d", nextID)
+	}
+	for _, n := range notes {
+		if n.ID >= nextID {
+			return fmt.Errorf("некорректный снимок: ID заметки %d >= nextID %d", n.ID, nextID)
+		}
+	}
+	kb.notes = notes
+	kb.nextID = nextID
+	return nil
 }
 
 func containsFold(list []string, q string) bool {

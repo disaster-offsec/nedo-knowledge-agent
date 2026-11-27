@@ -5,11 +5,11 @@ import (
 )
 
 type Note struct {
-	ID    int
-	Topic string
-	Title string
-	Text  string
-	Tags  []string
+	ID    int      `json:"id"`
+	Topic string   `json:"topic"`
+	Title string   `json:"title"`
+	Text  string   `json:"text"`
+	Tags  []string `json:"tags"`
 }
 
 func ParseTags(s string) []string {
