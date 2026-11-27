@@ -15,7 +15,7 @@
 
 ## Язык программирования
 
-**Go 1.27** — выбран как основной язык автора, подходит для написания конкурентных сервисов, работы с сетью и интеграции с внешними API.
+**Go** — выбран как основной язык автора, подходит для написания конкурентных сервисов, работы с сетью и интеграции с внешними API.
 
 ## Реализованные возможности
 
@@ -188,7 +188,7 @@ go test ./...
 
 Покрытие операторов пакетов бизнес-логики и работы с хранилищем:
 ```bash
-go test "-coverpkg=./internal/note,./internal/storage,./internal/persister" ./internal/... -coverprofile=coverage.out
+go test "-coverpkg=./internal/note,./internal/storage,./internal/persister" ./internal/... -coverprofile="coverage.out"
 go tool cover -func coverage.out
 ```
 
