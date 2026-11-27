@@ -1,0 +1,242 @@
+package services
+
+import (
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+type mockHTTPDoer struct {
+	doFunc func(req *http.Request) (*http.Response, error)
+}
+
+func (m *mockHTTPDoer) Do(req *http.Request) (*http.Response, error) {
+	return m.doFunc(req)
+}
+
+// --- CWE Tests ---
+func TestCWEService_Search_Success(t *testing.T) {
+	mock := &mockHTTPDoer{
+		doFunc: func(req *http.Request) (*http.Response, error) {
+			if req.Method != http.MethodGet {
+				t.Errorf("ожидался GET, получен %s", req.Method)
+			}
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{"@ID": "CWE-79", "@Name": "XSS", "Description": "Cross-site scripting"}`)),
+			}, nil
+		},
+	}
+	svc := NewCWEService(mock)
+	info, err := svc.Search("79")
+	if err != nil {
+		t.Fatalf("ожидался успех, получена ошибка: %v", err)
+	}
+	if info.ID != "CWE-79" {
+		t.Fatalf("неверный ID: %s", info.ID)
+	}
+}
+
+func TestCWEService_Search_NetworkError(t *testing.T) {
+	mock := &mockHTTPDoer{
+		doFunc: func(req *http.Request) (*http.Response, error) {
+			return nil, errors.New("network down")
+		},
+	}
+	svc := NewCWEService(mock)
+	_, err := svc.Search("79")
+	if err == nil || !strings.Contains(err.Error(), "сетевая ошибка") {
+		t.Fatalf("ожидалась сетевая ошибка, получено: %v", err)
+	}
+}
+
+func TestCWEService_Search_HTTPErrors(t *testing.T) {
+	mock := &mockHTTPDoer{
+		doFunc: func(req *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusNotFound,
+				Body:       io.NopCloser(strings.NewReader("Not Found")),
+			}, nil
+		},
+	}
+	svc := NewCWEService(mock)
+	_, err := svc.Search("999")
+	if err == nil || !errors.Is(err, ErrStatusNotOK) {
+		t.Fatalf("ожидалась ErrStatusNotOK, получено: %v", err)
+	}
+}
+
+func TestCWEService_Search_InvalidJSON(t *testing.T) {
+	mock := &mockHTTPDoer{
+		doFunc: func(req *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{invalid json}`)),
+			}, nil
+		},
+	}
+	svc := NewCWEService(mock)
+	_, err := svc.Search("79")
+	if err == nil || !strings.Contains(err.Error(), "декодирование JSON") {
+		t.Fatalf("ожидалась ошибка декодирования, получено: %v", err)
+	}
+}
+
+// --- CVE Tests ---
+func TestCVEService_Search_Success(t *testing.T) {
+	mock := &mockHTTPDoer{
+		doFunc: func(req *http.Request) (*http.Response, error) {
+			// ИСПРАВЛЕНО: Mock теперь возвращает структуру, совместимую с парсером CVE 5.1 в cve.go
+			jsonResp := `{
+				"cveMetadata": {"cveId": "CVE-2021-44228"},
+				"containers": {
+					"cna": {
+						"descriptions": [{"lang": "en", "value": "Log4Shell RCE vulnerability"}]
+					},
+					"adp": [{
+						"metrics": [{"cvssV3_1": {"baseScore": 10.0}}]
+					}]
+				}
+			}`
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(jsonResp)),
+			}, nil
+		},
+	}
+	svc := NewCVEService(mock)
+	info, err := svc.Search("CVE-2021-44228")
+	if err != nil {
+		t.Fatalf("ожидался успех, получена ошибка: %v", err)
+	}
+	if info.ID != "CVE-2021-44228" || info.CVSS != 10.0 {
+		t.Fatalf("неверные данные: %+v", info)
+	}
+}
+
+func TestCVEService_Search_NetworkError(t *testing.T) {
+	mock := &mockHTTPDoer{
+		doFunc: func(req *http.Request) (*http.Response, error) {
+			return nil, errors.New("network down")
+		},
+	}
+	svc := NewCVEService(mock)
+	_, err := svc.Search("CVE-2021-44228")
+	if err == nil || !strings.Contains(err.Error(), "сетевая ошибка") {
+		t.Fatalf("ожидалась сетевая ошибка, получено: %v", err)
+	}
+}
+
+func TestCVEService_Search_HTTPErrors(t *testing.T) {
+	mock := &mockHTTPDoer{
+		doFunc: func(req *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusForbidden,
+				Body:       io.NopCloser(strings.NewReader("Forbidden")),
+			}, nil
+		},
+	}
+	svc := NewCVEService(mock)
+	_, err := svc.Search("CVE-2021-44228")
+	if err == nil || !errors.Is(err, ErrStatusNotOK) {
+		t.Fatalf("ожидалась ErrStatusNotOK, получено: %v", err)
+	}
+}
+
+func TestCVEService_Search_InvalidJSON(t *testing.T) {
+	mock := &mockHTTPDoer{
+		doFunc: func(req *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{invalid json}`)),
+			}, nil
+		},
+	}
+	svc := NewCVEService(mock)
+	_, err := svc.Search("CVE-2021-44228")
+	if err == nil || !strings.Contains(err.Error(), "декодирование JSON") {
+		t.Fatalf("ожидалась ошибка декодирования, получено: %v", err)
+	}
+}
+
+// --- Writeup Tests ---
+func TestWriteupService_Search_Success(t *testing.T) {
+	mock := &mockHTTPDoer{
+		doFunc: func(req *http.Request) (*http.Response, error) {
+			if req.Header.Get("User-Agent") != "nedo-knowledge-agent" {
+				t.Error("отсутствует обязательный заголовок User-Agent")
+			}
+			jsonResp := `{
+				"tree": [
+					{"path": "solarctf-2026/web/README.md", "type": "blob"},
+					{"path": "tools", "type": "tree"}
+				]
+			}`
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(jsonResp)),
+			}, nil
+		},
+	}
+	svc := NewWriteupService(mock)
+	results, err := svc.Search("solarctf")
+	if err != nil {
+		t.Fatalf("ожидался успех, получена ошибка: %v", err)
+	}
+	if len(results) != 1 {
+		t.Fatalf("ожидался 1 результат, получено: %d", len(results))
+	}
+	if results[0].Path != "solarctf-2026/web/README.md" {
+		t.Fatalf("неверный путь: %s", results[0].Path)
+	}
+	if !strings.Contains(results[0].URL, "github.com/disaster-offsec/ctf-writeups/blob/main/") {
+		t.Fatalf("неверный URL: %s", results[0].URL)
+	}
+}
+
+func TestWriteupService_Search_NetworkError(t *testing.T) {
+	mock := &mockHTTPDoer{
+		doFunc: func(req *http.Request) (*http.Response, error) {
+			return nil, errors.New("network down")
+		},
+	}
+	svc := NewWriteupService(mock)
+	_, err := svc.Search("test")
+	if err == nil || !strings.Contains(err.Error(), "сетевая ошибка") {
+		t.Fatalf("ожидалась сетевая ошибка, получено: %v", err)
+	}
+}
+
+func TestWriteupService_Search_HTTPErrors(t *testing.T) {
+	mock := &mockHTTPDoer{
+		doFunc: func(req *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusForbidden,
+				Body:       io.NopCloser(strings.NewReader("Forbidden")),
+			}, nil
+		},
+	}
+	svc := NewWriteupService(mock)
+	_, err := svc.Search("test")
+	if err == nil || !errors.Is(err, ErrStatusNotOK) {
+		t.Fatalf("ожидалась ErrStatusNotOK, получено: %v", err)
+	}
+}
+
+func TestWriteupService_Search_InvalidJSON(t *testing.T) {
+	mock := &mockHTTPDoer{
+		doFunc: func(req *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{invalid json}`)),
+			}, nil
+		},
+	}
+	svc := NewWriteupService(mock)
+	_, err := svc.Search("test")
+	if err == nil || !strings.Contains(err.Error(), "декодирование JSON") {
+		t.Fatalf("ожидалась ошибка декодирования, получено: %v", err)
+	}
+}
