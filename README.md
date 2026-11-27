@@ -15,7 +15,7 @@
 
 ## Язык программирования
 
-**Go** — выбран как основной язык автора, подходит для написания конкурентных сервисов, работы с сетью и интеграции с внешними API.
+**Go 1.27** — выбран как основной язык автора, подходит для написания конкурентных сервисов, работы с сетью и интеграции с внешними API.
 
 ## Реализованные возможности
 
@@ -188,24 +188,18 @@ go test ./...
 
 Покрытие операторов пакетов бизнес-логики и работы с хранилищем:
 ```bash
-go test -coverpkg=./internal/note,./internal/storage,./internal/persister ./internal/... -coverprofile=coverage.out
-go tool cover -func=coverage.out
+go test "-coverpkg=./internal/note,./internal/storage,./internal/persister" ./internal/... -coverprofile=coverage.out
+go tool cover -func coverage.out
 ```
 
 Метрика — **покрытие операторов** (statements): значение `total: (statements)` в выводе `go tool cover -func`. Область отчёта — пакеты `internal/note`, `internal/storage`, `internal/persister` (заданы флагом `-coverpkg`); `main.go` и консольный интерфейс `internal/cli` в отчёт не входят.
 
-Текущее покрытие операторов: **97.3%**.
+Текущее покрытие операторов: **97.4%**.
 ```bash
-?       note-agent/internal/cli [no test files]
-        note-agent/internal/note                coverage: 0.0% of statements
-ok      note-agent/internal/persister   0.639s  coverage: 35.1% of statements in ./internal/note, ./inter
-nal/storage, ./internal/persister
-ok      note-agent/internal/storage     0.621s  coverage: 62.2% of statements in ./internal/note, ./inter
-nal/storage, ./internal/persister
 note-agent/internal/note/note.go:15:            ParseTags               100.0%
-note-agent/internal/persister/persister.go:25:  NewInFilePersister      100.0%
-note-agent/internal/persister/persister.go:29:  Load                    100.0%
-note-agent/internal/persister/persister.go:52:  Save                    87.5%
+note-agent/internal/persister/persister.go:26:  NewInFilePersister      100.0%
+note-agent/internal/persister/persister.go:30:  Load                    100.0%
+note-agent/internal/persister/persister.go:57:  Save                    87.5%
 note-agent/internal/storage/storage.go:18:      New                     100.0%
 note-agent/internal/storage/storage.go:22:      Add                     100.0%
 note-agent/internal/storage/storage.go:35:      List                    100.0%
@@ -215,7 +209,7 @@ note-agent/internal/storage/storage.go:62:      Delete                  100.0%
 note-agent/internal/storage/storage.go:72:      NextID                  100.0%
 note-agent/internal/storage/storage.go:79:      Restore                 100.0%
 note-agent/internal/storage/storage.go:93:      containsFold            100.0%
-total:                                          (statements)            97.3%
+total:                                          (statements)            97.4%
 ```
 
 ## Линтер и форматтер

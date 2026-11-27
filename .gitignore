@@ -2,4 +2,4 @@
 *.out
 nedo-agent
 notes.json
-coverage.out
+coverage*
