@@ -41,6 +41,7 @@ note-agent/
 │   ├── cli/         # cli.go — консольный интерфейс и обработка команд
 │   ├── note/        # note.go — структура Note и парсинг тегов
 │   ├── persister/   # persister.go — сохранение и восстановление состояния (JSON-файл)
+│   ├── services/    # cve.go, cwe.go, writeup.go — работа с внешним API (классификация уязвимостей, случаев, вывод информации по райтапам из моего репозитория)
 │   └── storage/     # storage.go — база знаний в памяти (Add, List, Find, Get, Delete, Restore)
 ├── main.go          # точка входа
 ├── go.mod
@@ -176,6 +177,49 @@ note-agent/
 Текст заметки > симметричный шифр
 Теги через запятую (можно пропустить) > crypto
 Заметка #3 сохранена.
+> exit
+Завершение работы.
+```
+
+Пример сессии 4 (работа с внешним API - ЛР4):
+```bash
+nedo-knowledge-agent — консольный прототип (ЛР3)
+
+Введите help для списка команд.
+> cwe
+Введите ID CWE (например, 79 или CWE-79) > 79
+
+[79] Improper Neutralization of Input During Web Page Generation
+Описание: The product does not neutralize or incorrectly neutralizes user-controllable input before it is placed in output that is used as a web page that is served to other users.
+> cwe
+Введите ID CWE (например, 79 или CWE-79) >
+Поиск отменён: пустой запрос.
+> cwe 999999
+Ошибка получения данных: ошибка HTTP 404: код ответа не OK
+> cve CVE-2021-44228
+
+[CVE-2021-44228] CVSS: 10.0
+Описание: Apache Log4j2 2.0-beta9 through 2.15.0 (excluding security releases 2.12.2, 2.12.3, and 2.3.1) JNDI features used in configuration, log messages, and parameters do not protect against attacker controlled LDAP and other JNDI related endpoints. An attacker who can control log messages or log message parameters can execute arbitrary code loaded from LDAP servers when message lookup substitution is enabled. From log4j 2.15.0, this behavior has been disabled by default. From version 2.16.0 (along with 2.12.2, 2.12.3, and 2.3.1), this functionality has been completely removed. Note that this vulnerability is specific to log4j-core and does not affect log4net, log4cxx, or other Apache Logging Services projects.
+> cve
+Введите ID CVE (например, CVE-2021-44228) > CVE-9999-0000
+Ошибка получения данных: CVE "CVE-9999-0000" не найден в базе данных
+> writeup hackthebox
+
+Найдено райтапов: 7
+ 1. hackthebox
+    https://github.com/disaster-offsec/ctf-writeups/blob/main/hackthebox/README.md
+ 2. hackthebox
+    https://github.com/disaster-offsec/ctf-writeups/blob/main/hackthebox/cohort/README.md
+ 3. hackthebox
+    https://github.com/disaster-offsec/ctf-writeups/blob/main/hackthebox/dancing/README.md
+ 4. hackthebox
+    https://github.com/disaster-offsec/ctf-writeups/blob/main/hackthebox/doubletake/README.md
+ 5. hackthebox
+    https://github.com/disaster-offsec/ctf-writeups/blob/main/hackthebox/fawn/README.md
+ 6. hackthebox
+    https://github.com/disaster-offsec/ctf-writeups/blob/main/hackthebox/meow/README.md
+ 7. hackthebox
+    https://github.com/disaster-offsec/ctf-writeups/blob/main/hackthebox/two-million/README.md
 > exit
 Завершение работы.
 ```
