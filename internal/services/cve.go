@@ -81,7 +81,7 @@ func (s *CVEService) Search(query string) (CVEInfo, error) {
 			}
 		}
 	}
-	
+
 	if info.ID == "" {
 		return CVEInfo{}, fmt.Errorf("CVE %q не найден в базе данных", query)
 	}
