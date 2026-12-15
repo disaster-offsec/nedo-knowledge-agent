@@ -366,3 +366,110 @@ func TestWriteupService_Search_MissingTree(t *testing.T) {
 		t.Errorf("ожидалась ошибка про некорректный ответ, получено: %v", err)
 	}
 }
+
+// --- LLM Tests ---
+func TestLLMService_Complete_Success(t *testing.T) {
+	var reqURL, auth, contentType string
+	var bodyBytes []byte
+	mock := &mockHTTPDoer{
+		doFunc: func(req *http.Request) (*http.Response, error) {
+			reqURL = req.URL.String()
+			auth = req.Header.Get("Authorization")
+			contentType = req.Header.Get("Content-Type")
+			bodyBytes, _ = io.ReadAll(req.Body)
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{"choices":[{"message":{"role":"assistant","content":"Log4Shell — это RCE в Apache Log4j2"}}]}`)),
+			}, nil
+		},
+	}
+	svc := NewLLMService(mock, "https://api.example.com/v1/", "test-model", "test-key")
+
+	reply, err := svc.Complete([]LLMMessage{
+		{Role: "system", Content: "промпт"},
+		{Role: "user", Content: "что такое log4shell"},
+	})
+	if err != nil {
+		t.Fatalf("ожидался успех, получена ошибка: %v", err)
+	}
+	if reply != "Log4Shell — это RCE в Apache Log4j2" {
+		t.Fatalf("текст ответа не извлечён: %q", reply)
+	}
+	if reqURL != "https://api.example.com/v1/chat/completions" {
+		t.Errorf("неверный адрес запроса: %s", reqURL)
+	}
+	if auth != "Bearer test-key" {
+		t.Errorf("неверный заголовок Authorization: %q", auth)
+	}
+	if contentType != "application/json" {
+		t.Errorf("неверный Content-Type: %q", contentType)
+	}
+	if !strings.Contains(string(bodyBytes), `"model":"test-model"`) {
+		t.Errorf("в теле запроса не передана модель: %s", bodyBytes)
+	}
+	if !strings.Contains(string(bodyBytes), `"role":"system"`) || !strings.Contains(string(bodyBytes), `"role":"user"`) {
+		t.Errorf("в теле запроса не переданы сообщения: %s", bodyBytes)
+	}
+}
+
+func TestLLMService_Complete_NetworkError(t *testing.T) {
+	mock := &mockHTTPDoer{
+		doFunc: func(req *http.Request) (*http.Response, error) {
+			return nil, errors.New("network down")
+		},
+	}
+	svc := NewLLMService(mock, "https://api.example.com/v1", "test-model", "test-key")
+	_, err := svc.Complete([]LLMMessage{{Role: "user", Content: "привет"}})
+	if err == nil || !strings.Contains(err.Error(), "сетевая ошибка") {
+		t.Fatalf("ожидалась сетевая ошибка, получено: %v", err)
+	}
+}
+
+func TestLLMService_Complete_HTTPError(t *testing.T) {
+	mock := &mockHTTPDoer{
+		doFunc: func(req *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusUnauthorized,
+				Body:       io.NopCloser(strings.NewReader("Unauthorized")),
+			}, nil
+		},
+	}
+	svc := NewLLMService(mock, "https://api.example.com/v1", "test-model", "test-key")
+	_, err := svc.Complete([]LLMMessage{{Role: "user", Content: "привет"}})
+	if err == nil || !errors.Is(err, ErrStatusNotOK) {
+		t.Fatalf("ожидалась ErrStatusNotOK, получено: %v", err)
+	}
+}
+
+func TestLLMService_Complete_InvalidJSON(t *testing.T) {
+	mock := &mockHTTPDoer{
+		doFunc: func(req *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{invalid json}`)),
+			}, nil
+		},
+	}
+	svc := NewLLMService(mock, "https://api.example.com/v1", "test-model", "test-key")
+	_, err := svc.Complete([]LLMMessage{{Role: "user", Content: "привет"}})
+	if err == nil || !strings.Contains(err.Error(), "декодирование JSON") {
+		t.Fatalf("ожидалась ошибка декодирования, получено: %v", err)
+	}
+}
+
+func TestLLMService_Complete_NoText(t *testing.T) {
+	mock := &mockHTTPDoer{
+		doFunc: func(req *http.Request) (*http.Response, error) {
+			// 200 OK, но choices пустой: текста для вывода нет
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{"choices":[]}`)),
+			}, nil
+		},
+	}
+	svc := NewLLMService(mock, "https://api.example.com/v1", "test-model", "test-key")
+	_, err := svc.Complete([]LLMMessage{{Role: "user", Content: "привет"}})
+	if err == nil || !strings.Contains(err.Error(), "не содержит текста") {
+		t.Fatalf("ожидалась ошибка про отсутствие текста, получено: %v", err)
+	}
+}
