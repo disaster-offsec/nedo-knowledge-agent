@@ -51,6 +51,12 @@ func (s *WriteupService) Search(query string) ([]Writeup, error) {
 		return nil, fmt.Errorf("декодирование JSON: %w", err)
 	}
 
+	// Отличаем {} (поле tree отсутствует — некорректный ответ)
+	// от "tree": [] (корректное пустое дерево — просто нет результатов)
+	if respData.Tree == nil {
+		return nil, fmt.Errorf("некорректный ответ GitHub API: отсутствует дерево файлов")
+	}
+
 	var results []Writeup
 	queryLower := strings.ToLower(query)
 

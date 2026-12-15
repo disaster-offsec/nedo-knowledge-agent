@@ -72,6 +72,15 @@ func (s *CVEService) Search(query string) (CVEInfo, error) {
 		info.Summary = fullResp.Containers.CNA.Descriptions[0].Value
 	}
 
+	// Обязательные поля проверяем до любых возвратов успеха:
+	// ответ без cveId или без описания считается некорректным
+	if info.ID == "" {
+		return CVEInfo{}, fmt.Errorf("CVE %q не найден в базе данных", query)
+	}
+	if info.Summary == "" {
+		return CVEInfo{}, fmt.Errorf("ответ для %q не содержит описания", query)
+	}
+
 	// Ищем CVSS в массиве метрик ADP
 	for _, adp := range fullResp.Containers.ADP {
 		for _, metric := range adp.Metrics {
@@ -80,10 +89,6 @@ func (s *CVEService) Search(query string) (CVEInfo, error) {
 				return info, nil // Нашли первый валидный CVSS
 			}
 		}
-	}
-
-	if info.ID == "" {
-		return CVEInfo{}, fmt.Errorf("CVE %q не найден в базе данных", query)
 	}
 
 	return info, nil

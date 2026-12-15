@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,10 @@ import (
 )
 
 const dataFile = "notes.json"
+
+// Формат ID проверяется до вызова сервиса: в URL попадают только цифры и дефисы
+var cveIDRe = regexp.MustCompile(`^CVE-\d{4}-\d{4,}$`)
+var cweIDRe = regexp.MustCompile(`^(?:CWE-)?\d{1,5}$`)
 
 func Run() error {
 	p := persister.NewInFilePersister(dataFile)
@@ -41,7 +46,7 @@ func Run() error {
 	}
 	scanner := bufio.NewScanner(os.Stdin)
 
-	fmt.Println("nedo-knowledge-agent — консольный прототип (ЛР3)")
+	fmt.Println("nedo-knowledge-agent — консольный прототип (ЛР4)")
 	fmt.Println()
 	fmt.Println("Введите help для списка команд.")
 	fmt.Print("> ")
@@ -90,6 +95,11 @@ func Run() error {
 				fmt.Print("> ") // <-- ВАЖНО: возвращаем приглашение перед continue
 				continue
 			}
+			if !cweIDRe.MatchString(strings.ToUpper(query)) {
+				fmt.Printf("Некорректный ID CWE: %q. Ожидается 79 или CWE-79.\n", query)
+				fmt.Print("> ")
+				continue
+			}
 			info, err := cweService.Search(query)
 			if err != nil {
 				fmt.Printf("Ошибка получения данных: %v\n", err)
@@ -107,6 +117,11 @@ func Run() error {
 			if query == "" {
 				fmt.Println("Поиск отменён: пустой запрос.")
 				fmt.Print("> ") // <-- ВАЖНО
+				continue
+			}
+			if !cveIDRe.MatchString(strings.ToUpper(query)) {
+				fmt.Printf("Некорректный ID CVE: %q. Ожидается вида CVE-2021-44228.\n", query)
+				fmt.Print("> ")
 				continue
 			}
 			info, err := cveService.Search(query)

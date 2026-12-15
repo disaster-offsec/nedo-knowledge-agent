@@ -23,6 +23,9 @@ func TestCWEService_Search_Success(t *testing.T) {
 			if req.Method != http.MethodGet {
 				t.Errorf("ожидался GET, получен %s", req.Method)
 			}
+			if req.URL.String() != "https://cve.circl.lu/api/cwe/79" {
+				t.Errorf("неверный адрес запроса: %s", req.URL.String())
+			}
 			return &http.Response{
 				StatusCode: http.StatusOK,
 				Body:       io.NopCloser(strings.NewReader(`{"@ID": "CWE-79", "@Name": "XSS", "Description": "Cross-site scripting"}`)),
@@ -88,6 +91,9 @@ func TestCWEService_Search_InvalidJSON(t *testing.T) {
 func TestCVEService_Search_Success(t *testing.T) {
 	mock := &mockHTTPDoer{
 		doFunc: func(req *http.Request) (*http.Response, error) {
+			if req.URL.String() != "https://cve.circl.lu/api/cve/CVE-2021-44228" {
+				t.Errorf("неверный адрес запроса: %s", req.URL.String())
+			}
 			// ИСПРАВЛЕНО: Mock теперь возвращает структуру, совместимую с парсером CVE 5.1 в cve.go
 			jsonResp := `{
 				"cveMetadata": {"cveId": "CVE-2021-44228"},
@@ -277,5 +283,86 @@ func TestCWEService_Search_NotFound(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "не найден") {
 		t.Errorf("ожидалась ошибка о том, что CWE не найден, получено: %v", err)
+	}
+}
+
+func TestCVEService_Search_MissingCVEId(t *testing.T) {
+	// 200 OK с метриками, но без cveId: проверка обязательных полей
+	// должна сработать ДО возврата успеха с CVSS
+	mock := &mockHTTPDoer{
+		doFunc: func(req *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{"containers":{"adp":[{"metrics":[{"cvssV3_1":{"baseScore":9.8}}]}]}}`)),
+			}, nil
+		},
+	}
+	svc := NewCVEService(mock)
+	_, err := svc.Search("CVE-2021-44228")
+	if err == nil {
+		t.Fatal("ожидалась ошибка из-за отсутствия cveId, получено nil")
+	}
+	if !strings.Contains(err.Error(), "не найден") {
+		t.Errorf("ожидалась ошибка про отсутствие cveId, получено: %v", err)
+	}
+}
+
+func TestCVEService_Search_MissingDescription(t *testing.T) {
+	// 200 OK с cveId, но без описаний: ответ некорректный
+	mock := &mockHTTPDoer{
+		doFunc: func(req *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{"cveMetadata":{"cveId":"CVE-2021-44228"}}`)),
+			}, nil
+		},
+	}
+	svc := NewCVEService(mock)
+	_, err := svc.Search("CVE-2021-44228")
+	if err == nil {
+		t.Fatal("ожидалась ошибка из-за отсутствия описания, получено nil")
+	}
+	if !strings.Contains(err.Error(), "не содержит описания") {
+		t.Errorf("ожидалась ошибка про отсутствие описания, получено: %v", err)
+	}
+}
+
+func TestWriteupService_Search_EmptyTree(t *testing.T) {
+	// "tree": [] — корректное пустое дерево: это НЕ ошибка
+	mock := &mockHTTPDoer{
+		doFunc: func(req *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{"tree": []}`)),
+			}, nil
+		},
+	}
+	svc := NewWriteupService(mock)
+	results, err := svc.Search("solarctf")
+	if err != nil {
+		t.Fatalf("пустое дерево не должно давать ошибку, получено: %v", err)
+	}
+	if len(results) != 0 {
+		t.Fatalf("ожидалось 0 результатов, получено: %d", len(results))
+	}
+}
+
+func TestWriteupService_Search_MissingTree(t *testing.T) {
+	// {} — поле tree отсутствует: некорректный ответ, а не пустой результат
+	mock := &mockHTTPDoer{
+		doFunc: func(req *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{}`)),
+			}, nil
+		},
+	}
+	svc := NewWriteupService(mock)
+	_, err := svc.Search("solarctf")
+	if err == nil {
+		t.Fatal("ожидалась ошибка из-за отсутствия поля tree, получено nil")
+	}
+	if !strings.Contains(err.Error(), "некорректный ответ") {
+		t.Errorf("ожидалась ошибка про некорректный ответ, получено: %v", err)
 	}
 }

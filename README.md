@@ -41,14 +41,14 @@ note-agent/
 │   ├── cli/         # cli.go — консольный интерфейс и обработка команд
 │   ├── note/        # note.go — структура Note и парсинг тегов
 │   ├── persister/   # persister.go — сохранение и восстановление состояния (JSON-файл)
-│   ├── services/    # cve.go, cwe.go, writeup.go — работа с внешним API (классификация уязвимостей, случаев, вывод информации по райтапам из моего репозитория)
+│   ├── services/    # cve.go, cwe.go, writeup.go, models.go — работа с внешним API (классификация уязвимостей, случаев, вывод информации по райтапам из моего репозитория)
 │   └── storage/     # storage.go — база знаний в памяти (Add, List, Find, Get, Delete, Restore)
 ├── main.go          # точка входа
 ├── go.mod
 └── README.md
 ```
 
-Тесты лежат рядом с кодом: `internal/persister/persister_test.go`, `internal/storage/storage_test.go`.
+Тесты лежат рядом с кодом: `internal/persister/persister_test.go`, `internal/storage/storage_test.go`, `internal/services/services_test.go`.
 
 ## Хранение состояния
 
@@ -183,7 +183,7 @@ note-agent/
 
 Пример сессии 4 (работа с внешним API - ЛР4):
 ```bash
-nedo-knowledge-agent — консольный прототип (ЛР3)
+nedo-knowledge-agent — консольный прототип (ЛР4)
 
 Введите help для списка команд.
 > cwe
@@ -196,6 +196,10 @@ nedo-knowledge-agent — консольный прототип (ЛР3)
 Поиск отменён: пустой запрос.
 > cwe 999999
 Ошибка получения данных: ошибка HTTP 404: код ответа не OK
+> cwe abc?review=1
+Некорректный ID CWE: "abc?review=1". Ожидается 79 или CWE-79.
+> cve 44228
+Некорректный ID CVE: "44228". Ожидается вида CVE-2021-44228.
 > cve CVE-2021-44228
 
 [CVE-2021-44228] CVSS: 10.0
@@ -233,13 +237,15 @@ nedo-knowledge-agent — консольный прототип (ЛР3)
 **Особенности реализации:**
 - Используется стандартный `http.Client` с жёстким таймаутом `10s`.
 - Проверка TLS-сертификатов включена по умолчанию.
+- Формат ID проверяется **до обращения к API** (CVE: `CVE-YYYY-NNNN…`, CWE: число или `CWE-<число>`), поэтому в URL попадают только цифры и дефисы; при неверном формате агент сообщает об ошибке без сетевого вызова — в том числе при вводе по приглашению.
 - Перед парсингом JSON строго проверяется HTTP-статус `200 OK`.
-- Сетевой слой полностью отделён от CLI через интерфейс `HTTPDoer`, что позволяет проводить модульное тестирование через `MockTransport` без реальных сетевых запросов.
+- После декодирования ответа проверяются обязательные поля (у CVE — `cveId` и описание; у GitHub — наличие поля `tree`), чтобы отличить некорректный ответ от легитимного пустого результата.
+- Сетевой слой полностью отделён от CLI через интерфейс `HTTPDoer`, что позволяет проводить модульное тестирование через подмену клиента (mock `HTTPDoer`) без реальных сетевых запросов.
 
-**Пример сессии 4:**
+**Пример сессии 5:**
 ```text
 > cwe 79
-[CWE-79] Improper Neutralization of Input During Web Page Generation
+[79] Improper Neutralization of Input During Web Page Generation
 Описание: The product does not neutralize or incorrectly neutralizes user-controllable input...
 
 > cve CVE-2021-44228
@@ -266,20 +272,20 @@ go test "-coverpkg=./internal/note,./internal/storage,./internal/persister,./int
 go tool cover -func coverage.out
 ```
 
-Метрика — **покрытие операторов** (statements): значение `total: (statements)` в выводе `go tool cover -func`. Область отчёта — пакеты `internal/note`, `internal/storage`, `internal/persister` (заданы флагом `-coverpkg`); `main.go` и консольный интерфейс `internal/cli` в отчёт не входят.
+Метрика — **покрытие операторов** (statements): значение `total: (statements)` в выводе `go tool cover -func`. Область отчёта — пакеты `internal/note`, `internal/storage`, `internal/persister`, `internal/services` (заданы флагом `-coverpkg`); `main.go` и консольный интерфейс `internal/cli` в отчёт не входят.
 
-Текущее покрытие операторов: **95.5%**.
+Текущее покрытие операторов: **95.7%**.
 ```bash
 note-agent/internal/note/note.go:15:            ParseTags               100.0%
 note-agent/internal/persister/persister.go:26:  NewInFilePersister      100.0%
 note-agent/internal/persister/persister.go:30:  Load                    100.0%
 note-agent/internal/persister/persister.go:57:  Save                    87.5%
 note-agent/internal/services/cve.go:14:         NewCVEService           100.0%
-note-agent/internal/services/cve.go:21:         Search                  93.1%
+note-agent/internal/services/cve.go:21:         Search                  93.5%
 note-agent/internal/services/cwe.go:17:         NewCWEService           100.0%
 note-agent/internal/services/cwe.go:24:         Search                  94.1%
 note-agent/internal/services/writeup.go:23:     NewWriteupService       100.0%
-note-agent/internal/services/writeup.go:31:     Search                  93.8%
+note-agent/internal/services/writeup.go:31:     Search                  94.1%
 note-agent/internal/storage/storage.go:18:      New                     100.0%
 note-agent/internal/storage/storage.go:22:      Add                     100.0%
 note-agent/internal/storage/storage.go:35:      List                    100.0%
@@ -289,7 +295,7 @@ note-agent/internal/storage/storage.go:62:      Delete                  100.0%
 note-agent/internal/storage/storage.go:72:      NextID                  100.0%
 note-agent/internal/storage/storage.go:79:      Restore                 100.0%
 note-agent/internal/storage/storage.go:93:      containsFold            100.0%
-total:                                          (statements)            95.5%
+total:                                          (statements)            95.7%
 ```
 
 > Но на `go` до `1.27` будет указано `другое число` проверено на `ParrotOS` в `WSL`, там был `go1.24`
