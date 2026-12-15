@@ -9,7 +9,7 @@
 
 ## Назначение агента
 
-Агент помогает **накапливать, структурировать и искать** заметки по ИБ: инструменты, техники, CVE, лабы, CTF-райтапы. Пользователь **добавляет** записи **естественным языком**, агент **извлекает** смысл через LLM, **сохраняет** в структурированном виде и **находит** нужное по тегам, темам или ключевым словам.
+Агент помогает **накапливать, структурировать и искать** заметки по ИБ: инструменты, техники, CVE, лабы, CTF-райтапы. Пользователь **добавляет** записи через консоль (тема, заголовок, текст, теги), LLM-помощник в режиме `chat` помогает их **формулировать** и объясняет уязвимости, агент **сохраняет** записи в структурированном виде и **находит** нужное по тегам, темам или ключевым словам.
 
 Цель — **не потерять** знания, которые накапливаются годами, и **быстро** возвращаться к ним при подготовке к лабам, CTF или работе.
 
@@ -340,43 +340,43 @@ go tool cover -func coverage.out
 
 Все тесты работают **без сети и реального ключа**: HTTP-слой каждого сервиса (включая LLM-клиент) подменяется mock-реализацией интерфейса `HTTPDoer`; тесты сессии чата проверяют состав сообщений и порядок ролей в запросе, содержимое второго запроса после успешного обмена, поведение при сбое API (история не меняется) и очистку истории с сохранением системного промпта. Тесты LLM-клиента дополнительно проверяют OAuth-обмен ключа на токен доступа (заголовки `Basic` и `RqUID`, `scope`, кеширование токена и обновление истёкшего) и сборку транспорта с дополнительным CA-сертификатом.
 
-Текущее покрытие операторов: **93.0%**.
+Текущее покрытие операторов: **93.1%**.
 ```text
-note-agent/internal/chat/session.go:14:		NewSession		100.0%
-note-agent/internal/chat/session.go:19:		Messages		100.0%
-note-agent/internal/chat/session.go:29:		Ask			100.0%
-note-agent/internal/chat/session.go:39:		Append			100.0%
-note-agent/internal/chat/session.go:47:		Clear			100.0%
-note-agent/internal/note/note.go:15:		ParseTags		100.0%
-note-agent/internal/persister/persister.go:26:	NewInFilePersister	100.0%
-note-agent/internal/persister/persister.go:30:	Load			100.0%
-note-agent/internal/persister/persister.go:57:	Save			80.0%
-note-agent/internal/services/cve.go:14:		NewCVEService		100.0%
-note-agent/internal/services/cve.go:21:		Search			92.0%
-note-agent/internal/services/cwe.go:17:		NewCWEService		100.0%
-note-agent/internal/services/cwe.go:24:		Search			93.3%
-note-agent/internal/services/llm.go:49:		SetOAuth		100.0%
-note-agent/internal/services/llm.go:56:		NewLLMService		100.0%
-note-agent/internal/services/llm.go:68:		authorization		100.0%
-note-agent/internal/services/llm.go:82:		refreshToken		82.6%
-note-agent/internal/services/llm.go:125:	newRequestUID		83.3%
-note-agent/internal/services/llm.go:136:	Complete		91.3%
-note-agent/internal/services/tls_ca.go:15:	NewTransportWithCA	87.5%
-note-agent/internal/services/writeup.go:23:	NewWriteupService	100.0%
-note-agent/internal/services/writeup.go:31:	Search			92.3%
-note-agent/internal/storage/storage.go:18:	New			100.0%
-note-agent/internal/storage/storage.go:22:	Add			100.0%
-note-agent/internal/storage/storage.go:35:	List			100.0%
-note-agent/internal/storage/storage.go:39:	Find			100.0%
-note-agent/internal/storage/storage.go:53:	Get			100.0%
-note-agent/internal/storage/storage.go:62:	Delete			100.0%
-note-agent/internal/storage/storage.go:72:	NextID			100.0%
-note-agent/internal/storage/storage.go:79:	Restore			100.0%
-note-agent/internal/storage/storage.go:93:	containsFold		100.0%
-total:						(statements)		93.0%
+note-agent/internal/chat/session.go:14:         NewSession              100.0%
+note-agent/internal/chat/session.go:19:         Messages                100.0%
+note-agent/internal/chat/session.go:29:         Ask                     100.0%
+note-agent/internal/chat/session.go:39:         Append                  100.0%
+note-agent/internal/chat/session.go:47:         Clear                   100.0%
+note-agent/internal/note/note.go:15:            ParseTags               100.0%
+note-agent/internal/persister/persister.go:26:  NewInFilePersister      100.0%
+note-agent/internal/persister/persister.go:30:  Load                    100.0%
+note-agent/internal/persister/persister.go:57:  Save                    80.0%
+note-agent/internal/services/cve.go:14:         NewCVEService           100.0%
+note-agent/internal/services/cve.go:21:         Search                  92.0%
+note-agent/internal/services/cwe.go:17:         NewCWEService           100.0%
+note-agent/internal/services/cwe.go:24:         Search                  93.3%
+note-agent/internal/services/llm.go:49:         SetOAuth                100.0%
+note-agent/internal/services/llm.go:56:         NewLLMService           100.0%
+note-agent/internal/services/llm.go:68:         authorization           100.0%
+note-agent/internal/services/llm.go:82:         refreshToken            83.3%
+note-agent/internal/services/llm.go:131:        newRequestUID           83.3%
+note-agent/internal/services/llm.go:142:        Complete                91.3%
+note-agent/internal/services/tls_ca.go:15:      NewTransportWithCA      87.5%
+note-agent/internal/services/writeup.go:23:     NewWriteupService       100.0%
+note-agent/internal/services/writeup.go:31:     Search                  92.3%
+note-agent/internal/storage/storage.go:18:      New                     100.0%
+note-agent/internal/storage/storage.go:22:      Add                     100.0%
+note-agent/internal/storage/storage.go:35:      List                    100.0%
+note-agent/internal/storage/storage.go:39:      Find                    100.0%
+note-agent/internal/storage/storage.go:53:      Get                     100.0%
+note-agent/internal/storage/storage.go:62:      Delete                  100.0%
+note-agent/internal/storage/storage.go:72:      NextID                  100.0%
+note-agent/internal/storage/storage.go:79:      Restore                 100.0%
+note-agent/internal/storage/storage.go:93:      containsFold            100.0%
+total:                                          (statements)            93.1%
 ```
 
-> Но на `go` до `1.27` будет указано `другое число` проверено на `ParrotOS` в `WSL`, там был `go1.24`
+> Значение может отличаться в зависимости от версии Go: подсчёт операторов в разных версиях инструментария немного различается. Измерено на `go1.21.13`; на `go1.24` (ParrotOS в WSL) получается другое число.
 
 ## Линтер и форматтер
 
