@@ -42,6 +42,34 @@ func Run() error {
 	llmAPIKey := os.Getenv("LLM_API_KEY")
 	llmClient := &http.Client{Timeout: 60 * time.Second}
 	llmService := services.NewLLMService(llmClient, llmBaseURL, llmModel, llmAPIKey)
+
+	// Часть провайдеров требует обменять ключ авторизации на кратковременный
+	// токен доступа (GigaChat): задаются LLM_AUTH_URL и LLM_SCOPE.
+	if authURL := os.Getenv("LLM_AUTH_URL"); authURL != "" {
+		scope := os.Getenv("LLM_SCOPE")
+		if scope == "" {
+			scope = "GIGACHAT_API_PERS" // тариф для физических лиц
+		}
+		llmService.SetOAuth(authURL, scope)
+	}
+
+	// Сертификат провайдера может быть выпущен УЦ, которого нет в системном
+	// доверенном хранилище (НУЦ Минцифры у GigaChat). LLM_TLS_CA указывает
+	// путь к PEM-файлу корневого сертификата; проверка TLS остаётся включённой.
+	var llmCAErr string
+	if caPath := os.Getenv("LLM_TLS_CA"); caPath != "" {
+		caPEM, err := os.ReadFile(caPath)
+		if err == nil {
+			var transport http.RoundTripper
+			transport, err = services.NewTransportWithCA(caPEM)
+			if err == nil {
+				llmClient.Transport = transport
+			}
+		}
+		if err != nil {
+			llmCAErr = fmt.Sprintf("не удалось использовать LLM_TLS_CA (%s): %v", caPath, err)
+		}
+	}
 	var chatSession *chat.Session
 
 	snap, err := p.Load()
@@ -172,6 +200,11 @@ func Run() error {
 			}
 
 		case "chat":
+			if llmCAErr != "" {
+				fmt.Println("Чат недоступен:", llmCAErr)
+				fmt.Print("> ")
+				continue
+			}
 			if llmBaseURL == "" || llmModel == "" || llmAPIKey == "" {
 				fmt.Println("Чат недоступен: задайте переменные окружения LLM_BASE_URL, LLM_MODEL и LLM_API_KEY.")
 				fmt.Print("> ")
