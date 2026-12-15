@@ -619,6 +619,34 @@ func TestLLMService_Complete_OAuthExpiredTokenRefreshed(t *testing.T) {
 	}
 }
 
+func TestLLMService_Complete_OAuthTokenExpiryMilliseconds(t *testing.T) {
+	mock := &mockHTTPDoer{
+		doFunc: func(req *http.Request) (*http.Response, error) {
+			if strings.HasSuffix(req.URL.Path, "/oauth") {
+				// GigaChat возвращает expires_at в миллисекундах (13 знаков).
+				expires := time.Now().Add(30 * time.Minute).UnixMilli()
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(strings.NewReader(fmt.Sprintf(`{"access_token":"tok-ms","expires_at":%d}`, expires))),
+				}, nil
+			}
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{"choices":[{"message":{"role":"assistant","content":"ответ"}}]}`)),
+			}, nil
+		},
+	}
+	svc := NewLLMService(mock, "https://api.example.com/v1", "test-model", "test-key")
+	svc.SetOAuth("https://auth.example.com/oauth", "GIGACHAT_API_PERS")
+
+	if _, err := svc.Complete([]LLMMessage{{Role: "user", Content: "привет"}}); err != nil {
+		t.Fatalf("ожидался успех, получена ошибка: %v", err)
+	}
+	if left := time.Until(svc.tokenExpiresAt); left < 29*time.Minute {
+		t.Fatalf("expires_at в миллисекундах должен трактоваться как мс: срок кеша истекает через %v", left)
+	}
+}
+
 func TestLLMService_Complete_OAuthEndpointError(t *testing.T) {
 	mock := &mockHTTPDoer{
 		doFunc: func(req *http.Request) (*http.Response, error) {

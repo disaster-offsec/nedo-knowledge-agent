@@ -111,9 +111,15 @@ func (s *LLMService) refreshToken() error {
 	}
 
 	s.accessToken = parsed.AccessToken
-	if parsed.ExpiresAt > 0 {
+	switch {
+	case parsed.ExpiresAt > 1e12:
+		// GigaChat отдаёт срок действия в миллисекундах (13 знаков);
+		// в секундах такие значения невозможны: 1e12 с — это год 33658.
+		s.tokenExpiresAt = time.UnixMilli(parsed.ExpiresAt)
+	case parsed.ExpiresAt > 0:
+		// Провайдеры, сообщающие срок в секундах.
 		s.tokenExpiresAt = time.Unix(parsed.ExpiresAt, 0)
-	} else {
+	default:
 		// Срок не сообщён — считаем, что токен живёт 30 минут.
 		s.tokenExpiresAt = time.Now().Add(30 * time.Minute)
 	}
