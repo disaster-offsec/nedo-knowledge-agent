@@ -268,16 +268,20 @@ nedo-knowledge-agent — консольный прототип (ЛР5)
 ### Провайдер и настройки подключения (GigaChat)
 
 1. Зарегистрируйся на `developers.sber.ru`, открой **GigaChat Studio** и создай проект *GigaChat API* — тариф для физических лиц бесплатный (freemium).
-2. В настройках проекта скопируй **авторизационный ключ** — длинную строку вида `eyJjdHkiOiJqd3Qi...` (зашифрованный JWE, используется как есть, без изменений).
-3. Создай рядом с проектом файл `.env` (исключён из Git через `.gitignore`) и запиши в него настройки:
+2. В настройках проекта скопируй **ключ авторизации** — длинную строку вида `eyJjdHkiOiJqd3Qi...`.
+3. Скачай корневой сертификат **Russian Trusted Root CA** (НУЦ Минцифры): TLS-сертификаты GigaChat выпущены именно этим УЦ, которого нет в стандартных системных хранилищах. Сертификат доступен на Госуслугах, инструкция по установке — `developers.sber.ru/docs/ru/gigachat/certificates`.
+4. Создай рядом с проектом файл `.env` (исключён из Git через `.gitignore`) и запиши в него настройки:
 
    ```bash
    export LLM_BASE_URL="https://api.giga.chat/v1"
    export LLM_MODEL="GigaChat-2"
-   export LLM_API_KEY="авторизационный_ключ_из_studio"
+   export LLM_API_KEY="ключ_авторизации_из_studio"
+   export LLM_AUTH_URL="https://ngw.devices.sberbank.ru:9443/api/v2/oauth"
+   export LLM_SCOPE="GIGACHAT_API_PERS"
+   export LLM_TLS_CA="/путь/к/russiantrustedca.pem"
    ```
 
-4. Перед запуском подгрузи настройки в окружение и запусти агента:
+5. Перед запуском подгрузи настройки в окружение и запусти агента:
 
    ```bash
    source .env
@@ -285,13 +289,18 @@ nedo-knowledge-agent — консольный прототип (ЛР5)
    ```
 
 Имена переменных (агент читает только переменные окружения; файл `.env` — лишь удобное место их хранения):
-- `LLM_BASE_URL` — базовый адрес API без пути `/chat/completions`;
+- `LLM_BASE_URL` — базовый адрес API без пути `/chat/completions` (целевой адрес GigaChat — `https://api.giga.chat`; прежний `gigachat.devices.sberbank.ru` отключается 24.12.2026);
 - `LLM_MODEL` — идентификатор модели (у GigaChat, например, `GigaChat-2`; список моделей для конкретного ключа отдаёт `GET <LLM_BASE_URL>/models`);
-- `LLM_API_KEY` — ключ API; у GigaChat авторизационный ключ передаётся напрямую в заголовке `Authorization: Bearer`, отдельный OAuth-обмен не требуется.
+- `LLM_API_KEY` — для GigaChat здесь ключ авторизации, для провайдеров со статичными ключами — обычный API-ключ;
+- `LLM_AUTH_URL` (необязательная) — OAuth-эндпоинт для обмена ключа на токен доступа. GigaChat работает именно так: ключ авторизации уходит на этот адрес с заголовком `Authorization: Basic` и заголовком `RqUID` (uuid v4), а в запросах к `/chat/completions` передаётся полученный `access_token`. Токен кешируется до истечения срока (у GigaChat — 30 минут) и обновляется автоматически;
+- `LLM_SCOPE` (необязательная) — версия API для OAuth-обмена; по умолчанию `GIGACHAT_API_PERS` (физические лица);
+- `LLM_TLS_CA` (необязательная) — путь к PEM-файлу корневого сертификата, который добавляется к системному пулу доверенных УЦ. Проверка TLS-сертификатов при этом остаётся включённой.
 
-Другие провайдеры с OpenAI-совместимым API подключаются теми же тремя переменными: OpenAI (`https://api.openai.com/v1`, модель `gpt-4o-mini`) или локальная модель без сети и без ключа через Ollama (`http://localhost:11434/v1`, например `gemma3:4b`; в `LLM_API_KEY` подойдёт любая непустая строка).
+Если не задать `LLM_TLS_CA` (и не установить сертификат НУЦ Минцифры в системное хранилище), запрос к GigaChat завершится ошибкой `x509: certificate signed by unknown authority` — это ожидаемое поведение: агент не доверяет сертификату, который не может проверить.
 
-**Способ обращения:** отдельный режим по команде `chat` (указана в справке). Запрос — `POST` на `<LLM_BASE_URL>/chat/completions` с таймаутом `60s` (модель отвечает дольше обычных API). Ключ передаётся заголовком `Authorization: Bearer <ключ>`. Из ответа извлекается `choices[0].message.content` и выводится пользователю. Пустые реплики не отправляются. Возврат к основным командам — `/exit`.
+Другие провайдеры с OpenAI-совместимым API подключаются без OAuth и без своего CA: OpenAI (`https://api.openai.com/v1`, модель `gpt-4o-mini`) или локальная модель без сети и без ключа через Ollama (`http://localhost:11434/v1`, например `gemma3:4b`; в `LLM_API_KEY` подойдёт любая непустая строка).
+
+**Способ обращения:** отдельный режим по команде `chat` (указана в справке). Запрос — `POST` на `<LLM_BASE_URL>/chat/completions` с таймаутом `60s` (модель отвечает дольше обычных API). Авторизация — `Authorization: Bearer <токен_доступа>` (режим OAuth) или `Bearer <ключ>` (статичные ключи). Из ответа извлекается `choices[0].message.content` и выводится пользователю. Пустые реплики не отправляются. Возврат к основным командам — `/exit`.
 
 **Системный промпт и контекст:** первым сообщением с ролью `system` в каждом запросе идёт промпт под тему агента (помощник по личной базе знаний по ИБ). Затем передаются сохранённые пары `user`/`assistant` в исходном порядке и текущая реплика с ролью `user`. История хранится в памяти пакета `internal/chat` и пополняется **только после успешного ответа модели** — при сбое API история не меняется.
 
@@ -329,37 +338,42 @@ go tool cover -func coverage.out
 
 Метрика — **покрытие операторов** (statements): значение `total: (statements)` в выводе `go tool cover -func`. Область отчёта — пакеты `internal/note`, `internal/storage`, `internal/persister`, `internal/services`, `internal/chat` (заданы флагом `-coverpkg`); `main.go` и консольный интерфейс `internal/cli` в отчёт не входят.
 
-Все тесты работают **без сети и реального ключа**: HTTP-слой каждого сервиса (включая LLM-клиент) подменяется mock-реализацией интерфейса `HTTPDoer`; тесты сессии чата проверяют состав сообщений и порядок ролей в запросе, содержимое второго запроса после успешного обмена, поведение при сбое API (история не меняется) и очистку истории с сохранением системного промпта.
+Все тесты работают **без сети и реального ключа**: HTTP-слой каждого сервиса (включая LLM-клиент) подменяется mock-реализацией интерфейса `HTTPDoer`; тесты сессии чата проверяют состав сообщений и порядок ролей в запросе, содержимое второго запроса после успешного обмена, поведение при сбое API (история не меняется) и очистку истории с сохранением системного промпта. Тесты LLM-клиента дополнительно проверяют OAuth-обмен ключа на токен доступа (заголовки `Basic` и `RqUID`, `scope`, кеширование токена и обновление истёкшего) и сборку транспорта с дополнительным CA-сертификатом.
 
-Текущее покрытие операторов: **94.6%**.
-```bash
-note-agent/internal/chat/session.go:14:		    NewSession		    100.0%
-note-agent/internal/chat/session.go:19:		    Messages		    100.0%
-note-agent/internal/chat/session.go:29:		    Ask			        100.0%
-note-agent/internal/chat/session.go:39:		    Append			    100.0%
-note-agent/internal/chat/session.go:47:		    Clear			    100.0%
-note-agent/internal/note/note.go:15:		    ParseTags		    100.0%
+Текущее покрытие операторов: **93.0%**.
+```text
+note-agent/internal/chat/session.go:14:		NewSession		100.0%
+note-agent/internal/chat/session.go:19:		Messages		100.0%
+note-agent/internal/chat/session.go:29:		Ask			100.0%
+note-agent/internal/chat/session.go:39:		Append			100.0%
+note-agent/internal/chat/session.go:47:		Clear			100.0%
+note-agent/internal/note/note.go:15:		ParseTags		100.0%
 note-agent/internal/persister/persister.go:26:	NewInFilePersister	100.0%
-note-agent/internal/persister/persister.go:30:	Load			    100.0%
-note-agent/internal/persister/persister.go:57:	Save			    80.0%
-note-agent/internal/services/cve.go:14:		    NewCVEService	    100.0%
-note-agent/internal/services/cve.go:21:		    Search			    92.0%
-note-agent/internal/services/cwe.go:17:		    NewCWEService		100.0%
-note-agent/internal/services/cwe.go:24:		    Search			    93.3%
-note-agent/internal/services/llm.go:37:		    NewLLMService		100.0%
-note-agent/internal/services/llm.go:47:		    Complete		    90.0%
-note-agent/internal/services/writeup.go:23:	    NewWriteupService	100.0%
-note-agent/internal/services/writeup.go:31:	    Search			    92.3%
-note-agent/internal/storage/storage.go:18:	    New			        100.0%
-note-agent/internal/storage/storage.go:22:	    Add			        100.0%
-note-agent/internal/storage/storage.go:35:	    List			    100.0%
-note-agent/internal/storage/storage.go:39:	    Find			    100.0%
-note-agent/internal/storage/storage.go:53:	    Get			        100.0%
-note-agent/internal/storage/storage.go:62:	    Delete			    100.0%
-note-agent/internal/storage/storage.go:72:	    NextID			    100.0%
-note-agent/internal/storage/storage.go:79:	    Restore			    100.0%
-note-agent/internal/storage/storage.go:93:	    containsFold		100.0%
-total:						                    (statements)		94.6%
+note-agent/internal/persister/persister.go:30:	Load			100.0%
+note-agent/internal/persister/persister.go:57:	Save			80.0%
+note-agent/internal/services/cve.go:14:		NewCVEService		100.0%
+note-agent/internal/services/cve.go:21:		Search			92.0%
+note-agent/internal/services/cwe.go:17:		NewCWEService		100.0%
+note-agent/internal/services/cwe.go:24:		Search			93.3%
+note-agent/internal/services/llm.go:49:		SetOAuth		100.0%
+note-agent/internal/services/llm.go:56:		NewLLMService		100.0%
+note-agent/internal/services/llm.go:68:		authorization		100.0%
+note-agent/internal/services/llm.go:82:		refreshToken		82.6%
+note-agent/internal/services/llm.go:125:	newRequestUID		83.3%
+note-agent/internal/services/llm.go:136:	Complete		91.3%
+note-agent/internal/services/tls_ca.go:15:	NewTransportWithCA	87.5%
+note-agent/internal/services/writeup.go:23:	NewWriteupService	100.0%
+note-agent/internal/services/writeup.go:31:	Search			92.3%
+note-agent/internal/storage/storage.go:18:	New			100.0%
+note-agent/internal/storage/storage.go:22:	Add			100.0%
+note-agent/internal/storage/storage.go:35:	List			100.0%
+note-agent/internal/storage/storage.go:39:	Find			100.0%
+note-agent/internal/storage/storage.go:53:	Get			100.0%
+note-agent/internal/storage/storage.go:62:	Delete			100.0%
+note-agent/internal/storage/storage.go:72:	NextID			100.0%
+note-agent/internal/storage/storage.go:79:	Restore			100.0%
+note-agent/internal/storage/storage.go:93:	containsFold		100.0%
+total:						(statements)		93.0%
 ```
 
 > Но на `go` до `1.27` будет указано `другое число` проверено на `ParrotOS` в `WSL`, там был `go1.24`
