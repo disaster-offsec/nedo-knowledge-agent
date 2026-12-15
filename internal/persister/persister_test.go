@@ -126,4 +126,4 @@ func TestLoadRejectsTrailingData(t *testing.T) {
 	if _, err := p.Load(); err == nil {
 		t.Fatal("хотели ошибку при данных после JSON-снимка, получили nil")
 	}
-} 
+}

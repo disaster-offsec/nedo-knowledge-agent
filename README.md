@@ -25,6 +25,7 @@
 - **Просмотр заметки по ID** — команда `show`.
 - **Удаление заметки по ID** — команда `delete`.
 - **Сохранение состояния** — база восстанавливается после перезапуска приложения (ЛР3).
+- **Сетевое взаимодействие (ЛР4):** получение данных из внешних HTTPS API (CWE, CVE, GitHub Writeups) с таймаутом, проверкой TLS и обработкой ошибок.
 - **Справка** — команда `help`.
 
 ## Стек
@@ -40,13 +41,14 @@ note-agent/
 │   ├── cli/         # cli.go — консольный интерфейс и обработка команд
 │   ├── note/        # note.go — структура Note и парсинг тегов
 │   ├── persister/   # persister.go — сохранение и восстановление состояния (JSON-файл)
+│   ├── services/    # cve.go, cwe.go, writeup.go, models.go — работа с внешним API (классификация уязвимостей, случаев, вывод информации по райтапам из моего репозитория)
 │   └── storage/     # storage.go — база знаний в памяти (Add, List, Find, Get, Delete, Restore)
 ├── main.go          # точка входа
 ├── go.mod
 └── README.md
 ```
 
-Тесты лежат рядом с кодом: `internal/persister/persister_test.go`, `internal/storage/storage_test.go`.
+Тесты лежат рядом с кодом: `internal/persister/persister_test.go`, `internal/storage/storage_test.go`, `internal/services/services_test.go`.
 
 ## Хранение состояния
 
@@ -179,6 +181,84 @@ note-agent/
 Завершение работы.
 ```
 
+Пример сессии 4 (работа с внешним API - ЛР4):
+```bash
+nedo-knowledge-agent — консольный прототип (ЛР4)
+
+Введите help для списка команд.
+> cwe
+Введите ID CWE (например, 79 или CWE-79) > 79
+
+[79] Improper Neutralization of Input During Web Page Generation
+Описание: The product does not neutralize or incorrectly neutralizes user-controllable input before it is placed in output that is used as a web page that is served to other users.
+> cwe
+Введите ID CWE (например, 79 или CWE-79) >
+Поиск отменён: пустой запрос.
+> cwe 999999
+Ошибка получения данных: ошибка HTTP 404: код ответа не OK
+> cwe abc?review=1
+Некорректный ID CWE: "abc?review=1". Ожидается 79 или CWE-79.
+> cve 44228
+Некорректный ID CVE: "44228". Ожидается вида CVE-2021-44228.
+> cve CVE-2021-44228
+
+[CVE-2021-44228] CVSS: 10.0
+Описание: Apache Log4j2 2.0-beta9 through 2.15.0 (excluding security releases 2.12.2, 2.12.3, and 2.3.1) JNDI features used in configuration, log messages, and parameters do not protect against attacker controlled LDAP and other JNDI related endpoints. An attacker who can control log messages or log message parameters can execute arbitrary code loaded from LDAP servers when message lookup substitution is enabled. From log4j 2.15.0, this behavior has been disabled by default. From version 2.16.0 (along with 2.12.2, 2.12.3, and 2.3.1), this functionality has been completely removed. Note that this vulnerability is specific to log4j-core and does not affect log4net, log4cxx, or other Apache Logging Services projects.
+> cve
+Введите ID CVE (например, CVE-2021-44228) > CVE-9999-0000
+Ошибка получения данных: CVE "CVE-9999-0000" не найден в базе данных
+> writeup hackthebox
+
+Найдено райтапов: 7
+ 1. hackthebox
+    https://github.com/disaster-offsec/ctf-writeups/blob/main/hackthebox/README.md
+ 2. hackthebox
+    https://github.com/disaster-offsec/ctf-writeups/blob/main/hackthebox/cohort/README.md
+ 3. hackthebox
+    https://github.com/disaster-offsec/ctf-writeups/blob/main/hackthebox/dancing/README.md
+ 4. hackthebox
+    https://github.com/disaster-offsec/ctf-writeups/blob/main/hackthebox/doubletake/README.md
+ 5. hackthebox
+    https://github.com/disaster-offsec/ctf-writeups/blob/main/hackthebox/fawn/README.md
+ 6. hackthebox
+    https://github.com/disaster-offsec/ctf-writeups/blob/main/hackthebox/meow/README.md
+ 7. hackthebox
+    https://github.com/disaster-offsec/ctf-writeups/blob/main/hackthebox/two-million/README.md
+> exit
+Завершение работы.
+```
+
+## Сетевое взаимодействие (ЛР4)
+Агент поддерживает команды для получения актуальных данных из внешних HTTPS API:
+- `cwe <id>` — описание уязвимости через API `cve.circl.lu`.
+- `cve <id>` — данные об эксплоите через API `cve.circl.lu` (с парсингом формата CVE JSON 5.1).
+- `writeup <запрос>` — поиск CTF-райтапов в репозитории `disaster-offsec/ctf-writeups` через GitHub API.
+
+**Особенности реализации:**
+- Используется стандартный `http.Client` с жёстким таймаутом `10s`.
+- Проверка TLS-сертификатов включена по умолчанию.
+- Формат ID проверяется **до обращения к API** (CVE: `CVE-YYYY-NNNN…`, CWE: число или `CWE-<число>`), поэтому в URL попадают только цифры и дефисы; при неверном формате агент сообщает об ошибке без сетевого вызова — в том числе при вводе по приглашению.
+- Перед парсингом JSON строго проверяется HTTP-статус `200 OK`.
+- После декодирования ответа проверяются обязательные поля (у CVE — `cveId` и описание; у GitHub — наличие поля `tree`), чтобы отличить некорректный ответ от легитимного пустого результата.
+- Сетевой слой полностью отделён от CLI через интерфейс `HTTPDoer`, что позволяет проводить модульное тестирование через подмену клиента (mock `HTTPDoer`) без реальных сетевых запросов.
+
+**Пример сессии 5:**
+```text
+> cwe 79
+[79] Improper Neutralization of Input During Web Page Generation
+Описание: The product does not neutralize or incorrectly neutralizes user-controllable input...
+
+> cve CVE-2021-44228
+[CVE-2021-44228] CVSS: 10.0
+Описание: Apache Log4j2 2.0-beta9 through 2.15.0 JNDI features do not protect against attacker controlled LDAP...
+
+> writeup picoctf
+Найдено райтапов: 3
+ 1. picoctf-trainings: cookies
+    https://github.com/disaster-offsec/ctf-writeups/blob/main/picoctf-trainings/web/easy/cookies/README.md
+...
+```
+
 ## Тесты и покрытие
 
 Запуск тестов:
@@ -188,18 +268,24 @@ go test ./...
 
 Покрытие операторов пакетов бизнес-логики и работы с хранилищем:
 ```bash
-go test "-coverpkg=./internal/note,./internal/storage,./internal/persister" ./internal/... -coverprofile="coverage.out"
+go test "-coverpkg=./internal/note,./internal/storage,./internal/persister,./internal/services" ./internal/... -coverprofile="coverage.out"
 go tool cover -func coverage.out
 ```
 
-Метрика — **покрытие операторов** (statements): значение `total: (statements)` в выводе `go tool cover -func`. Область отчёта — пакеты `internal/note`, `internal/storage`, `internal/persister` (заданы флагом `-coverpkg`); `main.go` и консольный интерфейс `internal/cli` в отчёт не входят.
+Метрика — **покрытие операторов** (statements): значение `total: (statements)` в выводе `go tool cover -func`. Область отчёта — пакеты `internal/note`, `internal/storage`, `internal/persister`, `internal/services` (заданы флагом `-coverpkg`); `main.go` и консольный интерфейс `internal/cli` в отчёт не входят.
 
-Текущее покрытие операторов: **97.4%**.
+Текущее покрытие операторов: **95.7%**.
 ```bash
 note-agent/internal/note/note.go:15:            ParseTags               100.0%
 note-agent/internal/persister/persister.go:26:  NewInFilePersister      100.0%
 note-agent/internal/persister/persister.go:30:  Load                    100.0%
 note-agent/internal/persister/persister.go:57:  Save                    87.5%
+note-agent/internal/services/cve.go:14:         NewCVEService           100.0%
+note-agent/internal/services/cve.go:21:         Search                  93.5%
+note-agent/internal/services/cwe.go:17:         NewCWEService           100.0%
+note-agent/internal/services/cwe.go:24:         Search                  94.1%
+note-agent/internal/services/writeup.go:23:     NewWriteupService       100.0%
+note-agent/internal/services/writeup.go:31:     Search                  94.1%
 note-agent/internal/storage/storage.go:18:      New                     100.0%
 note-agent/internal/storage/storage.go:22:      Add                     100.0%
 note-agent/internal/storage/storage.go:35:      List                    100.0%
@@ -209,10 +295,10 @@ note-agent/internal/storage/storage.go:62:      Delete                  100.0%
 note-agent/internal/storage/storage.go:72:      NextID                  100.0%
 note-agent/internal/storage/storage.go:79:      Restore                 100.0%
 note-agent/internal/storage/storage.go:93:      containsFold            100.0%
-total:                                          (statements)            97.4%
+total:                                          (statements)            95.7%
 ```
 
-> Но на `go` до `1.27` будет указано `96.9%` проверено на `ParrotOS` в `WSL`, там был `go1.24`
+> Но на `go` до `1.27` будет указано `другое число` проверено на `ParrotOS` в `WSL`, там был `go1.24`
 
 ## Линтер и форматтер
 
@@ -224,11 +310,13 @@ go vet ./...  # должен пройти без замечаний
 
 ## TODO (планы по развитию)
 
-- [ ] Интеграция с LLM для автоматического извлечения структуры из свободного текста.
+- [x] Добавление тестов (unit-тесты для `storage` и `note`).
 - [x] Сохранение и загрузка базы в JSON (экспорт/импорт).
+- [ ] **Рефакторинг CLI:** выделение обработчиков команд в отдельные функции, устранение "вайбкодинга", улучшение читаемости и архитектуры кода.
+- [ ] **Улучшение UX:** цветастый вывод (ANSI-цвета), форматирование таблиц и структурированное отображение данных для лучшей читаемости.
+- [ ] Интеграция с LLM для автоматического извлечения структуры из свободного текста.
 - [ ] Переход с хранения в памяти на **PostgreSQL**.
 - [ ] Упаковка приложения в **Docker** (Dockerfile + docker-compose).
-- [x] Добавление тестов (unit-тесты для `storage` и `note`).
 - [ ] Реализация связей между заметками (например, CVE и техника).
 - [ ] Переход на `testify`
 - [ ] Graceful Shutdown

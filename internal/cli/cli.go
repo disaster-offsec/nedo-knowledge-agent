@@ -5,35 +5,39 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"note-agent/internal/persister"
+	"note-agent/internal/services"
 	"note-agent/internal/storage"
 )
 
-// dataFile -- путь к файлу состояния. Позже можно вынести
-// в переменную окружения или флаг запуска.
 const dataFile = "notes.json"
+
+// Формат ID проверяется до вызова сервиса: в URL попадают только цифры и дефисы
+var cveIDRe = regexp.MustCompile(`^CVE-\d{4}-\d{4,}$`)
+var cweIDRe = regexp.MustCompile(`^(?:CWE-)?\d{1,5}$`)
 
 func Run() error {
 	p := persister.NewInFilePersister(dataFile)
 	kbase := storage.New()
+	httpClient := &http.Client{Timeout: 10 * time.Second}
 
-	// Восстановление состояния при старте.
+	cweService := services.NewCWEService(httpClient)
+	cveService := services.NewCVEService(httpClient)
+	writeupService := services.NewWriteupService(httpClient)
+
 	snap, err := p.Load()
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		// Первый запуск: файла ещё нет -- начинаем с пустой базы. Это норма.
 	case err != nil:
-		// Файл есть, но не читается. Не стартуем с пустой базой:
-		// первое же сохранение затёрло бы пользовательские данные.
 		return fmt.Errorf("не удалось загрузить состояние из %s: %w", dataFile, err)
 	default:
-		// Пустой снимок Load возвращает только у пустого файла --
-		// это первый запуск. Непустой JSON без next_id отвергается
-		// ещё в Load, согласованность непустого снимка проверяет Restore.
 		if len(snap.Notes) != 0 || snap.NextID != 0 {
 			if err := kbase.Restore(snap.Notes, snap.NextID); err != nil {
 				return fmt.Errorf("состояние в %s повреждено: %w", dataFile, err)
@@ -42,7 +46,7 @@ func Run() error {
 	}
 	scanner := bufio.NewScanner(os.Stdin)
 
-	fmt.Println("nedo-knowledge-agent — консольный прототип (ЛР3)")
+	fmt.Println("nedo-knowledge-agent — консольный прототип (ЛР4)")
 	fmt.Println()
 	fmt.Println("Введите help для списка команд.")
 	fmt.Print("> ")
@@ -53,7 +57,6 @@ func Run() error {
 			continue
 		}
 
-		// Первое слово -- команда, остаток строки -- аргументы.
 		fields := strings.Fields(line)
 		command := strings.ToLower(fields[0])
 		args := strings.TrimSpace(strings.TrimPrefix(line, fields[0]))
@@ -64,7 +67,6 @@ func Run() error {
 				if err := saveState(kbase, p); err != nil {
 					fmt.Println("Ошибка сохранения:", err)
 				} else {
-					// Подтверждение -- только после успешной записи в файл.
 					fmt.Printf("Заметка #%d сохранена.\n", id)
 				}
 			}
@@ -79,10 +81,84 @@ func Run() error {
 				if err := saveState(kbase, p); err != nil {
 					fmt.Println("Ошибка сохранения:", err)
 				} else {
-					// Подтверждение -- только после успешной записи в файл.
 					fmt.Printf("Заметка #%d удалена.\n", id)
 				}
 			}
+		case "cwe":
+			query := args
+			if query == "" {
+				query = readLine(scanner, "Введите ID CWE (например, 79 или CWE-79)")
+			}
+			query = strings.TrimSpace(query)
+			if query == "" {
+				fmt.Println("Поиск отменён: пустой запрос.")
+				fmt.Print("> ") // <-- ВАЖНО: возвращаем приглашение перед continue
+				continue
+			}
+			if !cweIDRe.MatchString(strings.ToUpper(query)) {
+				fmt.Printf("Некорректный ID CWE: %q. Ожидается 79 или CWE-79.\n", query)
+				fmt.Print("> ")
+				continue
+			}
+			info, err := cweService.Search(query)
+			if err != nil {
+				fmt.Printf("Ошибка получения данных: %v\n", err)
+				fmt.Print("> ") // <-- ВАЖНО
+				continue
+			}
+			fmt.Printf("\n[%s] %s\nОписание: %s\n", info.ID, info.Name, info.Description)
+
+		case "cve":
+			query := args
+			if query == "" {
+				query = readLine(scanner, "Введите ID CVE (например, CVE-2021-44228)")
+			}
+			query = strings.TrimSpace(query)
+			if query == "" {
+				fmt.Println("Поиск отменён: пустой запрос.")
+				fmt.Print("> ") // <-- ВАЖНО
+				continue
+			}
+			if !cveIDRe.MatchString(strings.ToUpper(query)) {
+				fmt.Printf("Некорректный ID CVE: %q. Ожидается вида CVE-2021-44228.\n", query)
+				fmt.Print("> ")
+				continue
+			}
+			info, err := cveService.Search(query)
+			if err != nil {
+				fmt.Printf("Ошибка получения данных: %v\n", err)
+				fmt.Print("> ") // <-- ВАЖНО
+				continue
+			}
+			fmt.Printf("\n[%s] CVSS: %.1f\nОписание: %s\n", info.ID, info.CVSS, info.Summary)
+
+		case "writeup":
+			query := args
+			if query == "" {
+				query = readLine(scanner, "Введите название CTF или год (например, 2026 или pico)")
+			}
+			query = strings.TrimSpace(query)
+			if query == "" {
+				fmt.Println("Поиск отменён: пустой запрос.")
+				fmt.Print("> ") // <-- ВАЖНО
+				continue
+			}
+			writeups, err := writeupService.Search(query)
+			if err != nil {
+				fmt.Printf("Ошибка получения данных: %v\n", err)
+				fmt.Print("> ") // <-- ВАЖНО
+				continue
+			}
+			if len(writeups) == 0 {
+				fmt.Printf("По запросу %q райтапы не найдены.\n", query)
+				fmt.Print("> ") // <-- ВАЖНО
+				continue
+			}
+			fmt.Printf("\nНайдено райтапов: %d\n", len(writeups))
+			for i, w := range writeups {
+				fmt.Printf("%2d. %s\n    %s\n", i+1, w.Title, w.URL)
+			}
+
 		case "help":
 			printHelp()
 		case "exit":
@@ -97,8 +173,6 @@ func Run() error {
 		fmt.Print("> ")
 	}
 
-	// scanner.Scan() вернул false: ввод закрыт (Ctrl+D) либо ошибка чтения.
-	// README обещает сохранение и при Ctrl+D: сохраняем так же, как при exit.
 	if err := saveState(kbase, p); err != nil {
 		return fmt.Errorf("не удалось сохранить состояние при выходе: %w", err)
 	}
@@ -112,8 +186,6 @@ func saveState(kbase *storage.KnowledgeBase, p persister.Persister) error {
 	})
 }
 
-// addNote добавляет заметку и возвращает её ID; второе значение --
-// была ли заметка действительно добавлена.
 func addNote(kbase *storage.KnowledgeBase, scanner *bufio.Scanner) (int, bool) {
 	topic := readLine(scanner, "Тема (например recon, web, crypto)")
 	if topic == "" {
@@ -178,8 +250,6 @@ func showNote(kbase *storage.KnowledgeBase, args string) {
 	fmt.Println("Теги:", printTags(note.Tags))
 }
 
-// deleteNote удаляет заметку и возвращает её ID; второе значение --
-// была ли заметка действительно удалена.
 func deleteNote(kbase *storage.KnowledgeBase, args string) (int, bool) {
 	id, err := strconv.Atoi(args)
 	if err != nil {
@@ -208,11 +278,14 @@ func printTags(tags []string) string {
 
 func printHelp() {
 	fmt.Println(`Доступные команды:
-  add           — добавить заметку (тема, заголовок, текст, теги)
-  list          — показать все заметки
-  find <запрос> — найти заметки по теме, тегу или слову
-  show <id>     — показать заметку целиком
-  delete <id>   — удалить заметку по ID
-  help          — справка
-  exit          — выход (или Ctrl+D)`)
+  add             — добавить заметку
+  list            — показать все заметки
+  find <запрос>   — найти заметки
+  show <id>       — показать заметку целиком
+  delete <id>     — удалить заметку по ID
+  cwe <id>        — получить описание уязвимости CWE (внешний API)
+  cve <id>        — получить описание CVE (внешний API)
+  writeup <запрос>— найти CTF райтапы на GitHub (внешний API)
+  help            — справка
+  exit            — выход`)
 }
