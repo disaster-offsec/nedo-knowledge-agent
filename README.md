@@ -26,29 +26,31 @@
 - **Удаление заметки по ID** — команда `delete`.
 - **Сохранение состояния** — база восстанавливается после перезапуска приложения (ЛР3).
 - **Сетевое взаимодействие (ЛР4):** получение данных из внешних HTTPS API (CWE, CVE, GitHub Writeups) с таймаутом, проверкой TLS и обработкой ошибок.
+- **Диалог с языковой моделью (ЛР5):** команда `chat` — режим диалога с LLM через API Chat Completions, с системным промптом под тему агента и памятью контекста.
 - **Справка** — команда `help`.
 
 ## Стек
 
 - Go 1.21
-- Стандартная библиотека (`bufio`, `fmt`, `os`, `strings`, `strconv`, `errors`, `encoding/json`, `io/fs`)
+- Стандартная библиотека (`bufio`, `bytes`, `encoding/json`, `errors`, `fmt`, `io/fs`, `net/http`, `os`, `regexp`, `strconv`, `strings`, `time`)
 
 ## Структура проекта
 
 ```text
 note-agent/
 ├── internal/
+│   ├── chat/        # session.go — сессия диалога с LLM: системный промпт, история, очистка
 │   ├── cli/         # cli.go — консольный интерфейс и обработка команд
 │   ├── note/        # note.go — структура Note и парсинг тегов
 │   ├── persister/   # persister.go — сохранение и восстановление состояния (JSON-файл)
-│   ├── services/    # cve.go, cwe.go, writeup.go, models.go — работа с внешним API (классификация уязвимостей, случаев, вывод информации по райтапам из моего репозитория)
+│   ├── services/    # cve.go, cwe.go, writeup.go, llm.go, models.go — работа с внешним API (классификация уязвимостей, случаев, вывод информации по райтапам, диалог с моделью)
 │   └── storage/     # storage.go — база знаний в памяти (Add, List, Find, Get, Delete, Restore)
 ├── main.go          # точка входа
 ├── go.mod
 └── README.md
 ```
 
-Тесты лежат рядом с кодом: `internal/persister/persister_test.go`, `internal/storage/storage_test.go`, `internal/services/services_test.go`.
+Тесты лежат рядом с кодом: `internal/persister/persister_test.go`, `internal/storage/storage_test.go`, `internal/services/services_test.go`, `internal/chat/session_test.go`.
 
 ## Хранение состояния
 
@@ -183,7 +185,7 @@ note-agent/
 
 Пример сессии 4 (работа с внешним API - ЛР4):
 ```bash
-nedo-knowledge-agent — консольный прототип (ЛР4)
+nedo-knowledge-agent — консольный прототип (ЛР5)
 
 Введите help для списка команд.
 > cwe
@@ -259,6 +261,59 @@ nedo-knowledge-agent — консольный прототип (ЛР4)
 ...
 ```
 
+## Чат с языковой моделью (ЛР5)
+
+Агент умеет вести диалог с LLM через API Chat Completions. Способ обращения к модели — отдельный режим по команде `chat`. Провайдер — любой с OpenAI-совместимым API; в этой работе использован **GigaChat** (Сбер): у него есть бесплатный тариф для физических лиц (freemium) и OpenAI-совместимый эндпоинт `https://api.giga.chat/v1`.
+
+### Провайдер и настройки подключения (GigaChat)
+
+1. Зарегистрируйся на `developers.sber.ru`, открой **GigaChat Studio** и создай проект *GigaChat API* — тариф для физических лиц бесплатный (freemium).
+2. В настройках проекта скопируй **авторизационный ключ** — длинную строку вида `eyJjdHkiOiJqd3Qi...` (зашифрованный JWE, используется как есть, без изменений).
+3. Создай рядом с проектом файл `.env` (исключён из Git через `.gitignore`) и запиши в него настройки:
+
+   ```bash
+   export LLM_BASE_URL="https://api.giga.chat/v1"
+   export LLM_MODEL="GigaChat-2"
+   export LLM_API_KEY="авторизационный_ключ_из_studio"
+   ```
+
+4. Перед запуском подгрузи настройки в окружение и запусти агента:
+
+   ```bash
+   source .env
+   go run .
+   ```
+
+Имена переменных (агент читает только переменные окружения; файл `.env` — лишь удобное место их хранения):
+- `LLM_BASE_URL` — базовый адрес API без пути `/chat/completions`;
+- `LLM_MODEL` — идентификатор модели (у GigaChat, например, `GigaChat-2`; список моделей для конкретного ключа отдаёт `GET <LLM_BASE_URL>/models`);
+- `LLM_API_KEY` — ключ API; у GigaChat авторизационный ключ передаётся напрямую в заголовке `Authorization: Bearer`, отдельный OAuth-обмен не требуется.
+
+Другие провайдеры с OpenAI-совместимым API подключаются теми же тремя переменными: OpenAI (`https://api.openai.com/v1`, модель `gpt-4o-mini`) или локальная модель без сети и без ключа через Ollama (`http://localhost:11434/v1`, например `gemma3:4b`; в `LLM_API_KEY` подойдёт любая непустая строка).
+
+**Способ обращения:** отдельный режим по команде `chat` (указана в справке). Запрос — `POST` на `<LLM_BASE_URL>/chat/completions` с таймаутом `60s` (модель отвечает дольше обычных API). Ключ передаётся заголовком `Authorization: Bearer <ключ>`. Из ответа извлекается `choices[0].message.content` и выводится пользователю. Пустые реплики не отправляются. Возврат к основным командам — `/exit`.
+
+**Системный промпт и контекст:** первым сообщением с ролью `system` в каждом запросе идёт промпт под тему агента (помощник по личной базе знаний по ИБ). Затем передаются сохранённые пары `user`/`assistant` в исходном порядке и текущая реплика с ролью `user`. История хранится в памяти пакета `internal/chat` и пополняется **только после успешного ответа модели** — при сбое API история не меняется.
+
+**Управление контекстом:** команда `/clear` очищает историю диалога (системный промпт сохраняется и продолжает передаваться), `/exit` выходит из чата. Обе служебные команды обрабатываются локально, без запроса к API.
+
+**Пример сессии 6:**
+```text
+> chat
+Чат запущен. Введите /clear для очистки истории или /exit для выхода к командам агента.
+chat> Объясни разницу между XSS и CSRF в двух предложениях.
+XSS исполняет вредоносный скрипт в браузере жертвы, а CSRF заставляет браузер жертвы отправить запрос от её имени. От XSS защищает экранирование вывода и CSP, от CSRF — токены и SameSite-cookie.
+chat> Сформулируй это как заголовок и текст заметки для моей базы.
+Заголовок: XSS vs CSRF: суть и защита. Текст: XSS — исполнение скрипта в браузере жертвы...
+chat> /clear
+История чата очищена.
+chat> /exit
+Выход из чата.
+>
+```
+
+Если переменные не заданы, при вводе `chat` агент сообщает о недостающих настройках и продолжает работу.
+
 ## Тесты и покрытие
 
 Запуск тестов:
@@ -268,14 +323,21 @@ go test ./...
 
 Покрытие операторов пакетов бизнес-логики и работы с хранилищем:
 ```bash
-go test "-coverpkg=./internal/note,./internal/storage,./internal/persister,./internal/services" ./internal/... -coverprofile="coverage.out"
+go test "-coverpkg=./internal/note,./internal/storage,./internal/persister,./internal/services,./internal/chat" ./internal/... -coverprofile="coverage.out"
 go tool cover -func coverage.out
 ```
 
-Метрика — **покрытие операторов** (statements): значение `total: (statements)` в выводе `go tool cover -func`. Область отчёта — пакеты `internal/note`, `internal/storage`, `internal/persister`, `internal/services` (заданы флагом `-coverpkg`); `main.go` и консольный интерфейс `internal/cli` в отчёт не входят.
+Метрика — **покрытие операторов** (statements): значение `total: (statements)` в выводе `go tool cover -func`. Область отчёта — пакеты `internal/note`, `internal/storage`, `internal/persister`, `internal/services`, `internal/chat` (заданы флагом `-coverpkg`); `main.go` и консольный интерфейс `internal/cli` в отчёт не входят.
 
-Текущее покрытие операторов: **95.7%**.
+Все тесты работают **без сети и реального ключа**: HTTP-слой каждого сервиса (включая LLM-клиент) подменяется mock-реализацией интерфейса `HTTPDoer`; тесты сессии чата проверяют состав сообщений и порядок ролей в запросе, содержимое второго запроса после успешного обмена, поведение при сбое API (история не меняется) и очистку истории с сохранением системного промпта.
+
+Текущее покрытие операторов: **95.5%**.
 ```bash
+note-agent/internal/chat/session.go:14:         NewSession              100.0%
+note-agent/internal/chat/session.go:19:         Messages                100.0%
+note-agent/internal/chat/session.go:29:         Ask                     100.0%
+note-agent/internal/chat/session.go:39:         Append                  100.0%
+note-agent/internal/chat/session.go:47:         Clear                   100.0%
 note-agent/internal/note/note.go:15:            ParseTags               100.0%
 note-agent/internal/persister/persister.go:26:  NewInFilePersister      100.0%
 note-agent/internal/persister/persister.go:30:  Load                    100.0%
@@ -284,6 +346,8 @@ note-agent/internal/services/cve.go:14:         NewCVEService           100.0%
 note-agent/internal/services/cve.go:21:         Search                  93.5%
 note-agent/internal/services/cwe.go:17:         NewCWEService           100.0%
 note-agent/internal/services/cwe.go:24:         Search                  94.1%
+note-agent/internal/services/llm.go:37:         NewLLMService           100.0%
+note-agent/internal/services/llm.go:47:         Complete                92.3%
 note-agent/internal/services/writeup.go:23:     NewWriteupService       100.0%
 note-agent/internal/services/writeup.go:31:     Search                  94.1%
 note-agent/internal/storage/storage.go:18:      New                     100.0%
@@ -295,7 +359,7 @@ note-agent/internal/storage/storage.go:62:      Delete                  100.0%
 note-agent/internal/storage/storage.go:72:      NextID                  100.0%
 note-agent/internal/storage/storage.go:79:      Restore                 100.0%
 note-agent/internal/storage/storage.go:93:      containsFold            100.0%
-total:                                          (statements)            95.7%
+total:                                          (statements)            95.5%
 ```
 
 > Но на `go` до `1.27` будет указано `другое число` проверено на `ParrotOS` в `WSL`, там был `go1.24`
