@@ -331,35 +331,35 @@ go tool cover -func coverage.out
 
 Все тесты работают **без сети и реального ключа**: HTTP-слой каждого сервиса (включая LLM-клиент) подменяется mock-реализацией интерфейса `HTTPDoer`; тесты сессии чата проверяют состав сообщений и порядок ролей в запросе, содержимое второго запроса после успешного обмена, поведение при сбое API (история не меняется) и очистку истории с сохранением системного промпта.
 
-Текущее покрытие операторов: **95.5%**.
+Текущее покрытие операторов: **94.6%**.
 ```bash
-note-agent/internal/chat/session.go:14:         NewSession              100.0%
-note-agent/internal/chat/session.go:19:         Messages                100.0%
-note-agent/internal/chat/session.go:29:         Ask                     100.0%
-note-agent/internal/chat/session.go:39:         Append                  100.0%
-note-agent/internal/chat/session.go:47:         Clear                   100.0%
-note-agent/internal/note/note.go:15:            ParseTags               100.0%
-note-agent/internal/persister/persister.go:26:  NewInFilePersister      100.0%
-note-agent/internal/persister/persister.go:30:  Load                    100.0%
-note-agent/internal/persister/persister.go:57:  Save                    87.5%
-note-agent/internal/services/cve.go:14:         NewCVEService           100.0%
-note-agent/internal/services/cve.go:21:         Search                  93.5%
-note-agent/internal/services/cwe.go:17:         NewCWEService           100.0%
-note-agent/internal/services/cwe.go:24:         Search                  94.1%
-note-agent/internal/services/llm.go:37:         NewLLMService           100.0%
-note-agent/internal/services/llm.go:47:         Complete                92.3%
-note-agent/internal/services/writeup.go:23:     NewWriteupService       100.0%
-note-agent/internal/services/writeup.go:31:     Search                  94.1%
-note-agent/internal/storage/storage.go:18:      New                     100.0%
-note-agent/internal/storage/storage.go:22:      Add                     100.0%
-note-agent/internal/storage/storage.go:35:      List                    100.0%
-note-agent/internal/storage/storage.go:39:      Find                    100.0%
-note-agent/internal/storage/storage.go:53:      Get                     100.0%
-note-agent/internal/storage/storage.go:62:      Delete                  100.0%
-note-agent/internal/storage/storage.go:72:      NextID                  100.0%
-note-agent/internal/storage/storage.go:79:      Restore                 100.0%
-note-agent/internal/storage/storage.go:93:      containsFold            100.0%
-total:                                          (statements)            95.5%
+note-agent/internal/chat/session.go:14:		    NewSession		    100.0%
+note-agent/internal/chat/session.go:19:		    Messages		    100.0%
+note-agent/internal/chat/session.go:29:		    Ask			        100.0%
+note-agent/internal/chat/session.go:39:		    Append			    100.0%
+note-agent/internal/chat/session.go:47:		    Clear			    100.0%
+note-agent/internal/note/note.go:15:		    ParseTags		    100.0%
+note-agent/internal/persister/persister.go:26:	NewInFilePersister	100.0%
+note-agent/internal/persister/persister.go:30:	Load			    100.0%
+note-agent/internal/persister/persister.go:57:	Save			    80.0%
+note-agent/internal/services/cve.go:14:		    NewCVEService	    100.0%
+note-agent/internal/services/cve.go:21:		    Search			    92.0%
+note-agent/internal/services/cwe.go:17:		    NewCWEService		100.0%
+note-agent/internal/services/cwe.go:24:		    Search			    93.3%
+note-agent/internal/services/llm.go:37:		    NewLLMService		100.0%
+note-agent/internal/services/llm.go:47:		    Complete		    90.0%
+note-agent/internal/services/writeup.go:23:	    NewWriteupService	100.0%
+note-agent/internal/services/writeup.go:31:	    Search			    92.3%
+note-agent/internal/storage/storage.go:18:	    New			        100.0%
+note-agent/internal/storage/storage.go:22:	    Add			        100.0%
+note-agent/internal/storage/storage.go:35:	    List			    100.0%
+note-agent/internal/storage/storage.go:39:	    Find			    100.0%
+note-agent/internal/storage/storage.go:53:	    Get			        100.0%
+note-agent/internal/storage/storage.go:62:	    Delete			    100.0%
+note-agent/internal/storage/storage.go:72:	    NextID			    100.0%
+note-agent/internal/storage/storage.go:79:	    Restore			    100.0%
+note-agent/internal/storage/storage.go:93:	    containsFold		100.0%
+total:						                    (statements)		94.6%
 ```
 
 > Но на `go` до `1.27` будет указано `другое число` проверено на `ParrotOS` в `WSL`, там был `go1.24`
