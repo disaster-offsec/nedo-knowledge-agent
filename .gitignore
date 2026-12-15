@@ -3,3 +3,4 @@
 nedo-agent
 notes.json
 coverage*
+.env
