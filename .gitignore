@@ -1,5 +1,7 @@
 *.exe
 *.out
 nedo-agent
+note-agent
 notes.json
 coverage*
+.env

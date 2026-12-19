@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"note-agent/internal/chat"
 	"note-agent/internal/persister"
 	"note-agent/internal/services"
 	"note-agent/internal/storage"
@@ -23,6 +24,9 @@ const dataFile = "notes.json"
 var cveIDRe = regexp.MustCompile(`^CVE-\d{4}-\d{4,}$`)
 var cweIDRe = regexp.MustCompile(`^(?:CWE-)?\d{1,5}$`)
 
+// Системный промпт под тему агента: личная база знаний по ИБ
+const systemPrompt = "Ты — встроенный помощник nedo-knowledge-agent, консольного агента для личной базы знаний по информационной безопасности. Отвечай кратко и по делу на русском языке. Помогай формулировать записи для базы: тему, заголовок, текст и теги; объясняй уязвимости, CVE/CWE, инструменты и техники; подсказывай, как структурировать заметки по CTF и лабораторным. Если не уверен в факте — честно скажи, не выдумывай."
+
 func Run() error {
 	p := persister.NewInFilePersister(dataFile)
 	kbase := storage.New()
@@ -31,6 +35,42 @@ func Run() error {
 	cweService := services.NewCWEService(httpClient)
 	cveService := services.NewCVEService(httpClient)
 	writeupService := services.NewWriteupService(httpClient)
+
+	// Настройки чата вынесены в окружение: адрес API, модель и ключ
+	llmBaseURL := os.Getenv("LLM_BASE_URL")
+	llmModel := os.Getenv("LLM_MODEL")
+	llmAPIKey := os.Getenv("LLM_API_KEY")
+	llmClient := &http.Client{Timeout: 60 * time.Second}
+	llmService := services.NewLLMService(llmClient, llmBaseURL, llmModel, llmAPIKey)
+
+	// Часть провайдеров требует обменять ключ авторизации на кратковременный
+	// токен доступа (GigaChat): задаются LLM_AUTH_URL и LLM_SCOPE.
+	if authURL := os.Getenv("LLM_AUTH_URL"); authURL != "" {
+		scope := os.Getenv("LLM_SCOPE")
+		if scope == "" {
+			scope = "GIGACHAT_API_PERS" // тариф для физических лиц
+		}
+		llmService.SetOAuth(authURL, scope)
+	}
+
+	// Сертификат провайдера может быть выпущен УЦ, которого нет в системном
+	// доверенном хранилище (НУЦ Минцифры у GigaChat). LLM_TLS_CA указывает
+	// путь к PEM-файлу корневого сертификата; проверка TLS остаётся включённой.
+	var llmCAErr string
+	if caPath := os.Getenv("LLM_TLS_CA"); caPath != "" {
+		caPEM, err := os.ReadFile(caPath)
+		if err == nil {
+			var transport http.RoundTripper
+			transport, err = services.NewTransportWithCA(caPEM)
+			if err == nil {
+				llmClient.Transport = transport
+			}
+		}
+		if err != nil {
+			llmCAErr = fmt.Sprintf("не удалось использовать LLM_TLS_CA (%s): %v", caPath, err)
+		}
+	}
+	var chatSession *chat.Session
 
 	snap, err := p.Load()
 	switch {
@@ -46,7 +86,7 @@ func Run() error {
 	}
 	scanner := bufio.NewScanner(os.Stdin)
 
-	fmt.Println("nedo-knowledge-agent — консольный прототип (ЛР4)")
+	fmt.Println("nedo-knowledge-agent — консольный прототип (ЛР5)")
 	fmt.Println()
 	fmt.Println("Введите help для списка команд.")
 	fmt.Print("> ")
@@ -159,6 +199,22 @@ func Run() error {
 				fmt.Printf("%2d. %s\n    %s\n", i+1, w.Title, w.URL)
 			}
 
+		case "chat":
+			if llmCAErr != "" {
+				fmt.Println("Чат недоступен:", llmCAErr)
+				fmt.Print("> ")
+				continue
+			}
+			if llmBaseURL == "" || llmModel == "" || llmAPIKey == "" {
+				fmt.Println("Чат недоступен: задайте переменные окружения LLM_BASE_URL, LLM_MODEL и LLM_API_KEY.")
+				fmt.Print("> ")
+				continue
+			}
+			if chatSession == nil {
+				chatSession = chat.NewSession(systemPrompt)
+			}
+			runChat(scanner, llmService, chatSession)
+
 		case "help":
 			printHelp()
 		case "exit":
@@ -177,6 +233,34 @@ func Run() error {
 		return fmt.Errorf("не удалось сохранить состояние при выходе: %w", err)
 	}
 	return scanner.Err()
+}
+
+func runChat(scanner *bufio.Scanner, llm *services.LLMService, session *chat.Session) {
+	fmt.Println("Чат запущен. Введите /clear для очистки истории или /exit для выхода к командам агента.")
+	fmt.Print("chat> ")
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			fmt.Print("chat> ") // пустые реплики не отправляются
+			continue
+		}
+		switch line {
+		case "/exit":
+			fmt.Println("Выход из чата.")
+			return
+		case "/clear":
+			session.Clear()
+			fmt.Println("История чата очищена.")
+		default:
+			reply, err := session.Ask(llm, line)
+			if err != nil {
+				fmt.Println("Ошибка чата:", err)
+			} else {
+				fmt.Println(reply)
+			}
+		}
+		fmt.Print("chat> ")
+	}
 }
 
 func saveState(kbase *storage.KnowledgeBase, p persister.Persister) error {
@@ -286,6 +370,7 @@ func printHelp() {
   cwe <id>        — получить описание уязвимости CWE (внешний API)
   cve <id>        — получить описание CVE (внешний API)
   writeup <запрос>— найти CTF райтапы на GitHub (внешний API)
+  chat            — диалог с ИИ-моделью (нужны LLM_BASE_URL, LLM_MODEL, LLM_API_KEY)
   help            — справка
   exit            — выход`)
 }
